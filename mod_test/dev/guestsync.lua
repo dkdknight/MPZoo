@@ -170,14 +170,22 @@ M.Frame = function(bFull, bOne)   -- nil when nothing changed; bOne: for one gue
 end
 -- about one place, or several (a habitat and its animals): Q<count>,<least share>;<object>;<object>...
 -- (the sales are asked only of what the game itself lists as a facility)
-local tShops, tShopsAt = {}, -100
-local function isShop(e)
-  if now() - tShopsAt > 5 then
-    tShops, tShopsAt = {}, now()
-    for id in pairs(F:GetUIFacilityData() or {}) do tShops[id] = true end   -- (entity id -> what the list shows of it)
+-- (GetUIFacilityData, which the window calls, reads what is written on each building, and the game stops when one of them is still being
+-- made: two PCs, 25/12/2026, a toilet of another player. So only the numbers of the buildings are asked for, and one is
+-- believed once it was there at two looks)
+local tShops, tShopsSeen, tShopsAt, nShopLooks = {}, {}, -100, 0
+local function shops()
+  if now() - tShopsAt > 3 then
+    local t = {}
+    tShops, tShopsAt, nShopLooks = {}, now(), nShopLooks + 1
+    for _, sFn in ipairs({ "GetAllFacilityEntityIDs", "GetAllShopEntityIDs", "GetAllToiletEntityIDs", "GetAllStaffBuildingEntityIDs", "GetAllVendingMachineEntityIDs" }) do
+      for _, id in pairs(F[sFn] and F[sFn](F) or {}) do t[id] = true if tShopsSeen[id] then tShops[id] = true end end
+    end
+    tShopsSeen = t
   end
-  return tShops[e]
+  return tShops
 end
+local function isShop(e) return shops()[e] end
 local function about(q)
   if q == "@M" then
     local t = C:GetSummaryForAllQuarters({}, {}, 0)   -- (as the window of the finances calls it)
@@ -293,6 +301,20 @@ local function place(tList, n, m)
   if not x then return false end
   return true, copy(x.t[1]) or {}, x.t[2], copy(x.t[3])
 end
+-- The window of the facilities is open while a building of another player is being made: it is shown what it read just before.
+do
+  local prev, tRead = F and F.GetUIFacilityData, nil
+  if type(prev) == "function" then
+    local f = function(self, ...)
+      if MPZ.Coop.bBusy and not MPZ.bFacilityOld then M.nHeld = (M.nHeld or 0) + 1
+      else tRead = prev(self, ...) end
+      local t = {} for k, v in pairs(tRead or {}) do t[k] = v end   -- (the window takes lines away from it)
+      return t
+    end
+    rawset(F, "GetUIFacilityData", f)
+    M.tPrev[#M.tPrev + 1] = { F, "GetUIFacilityData", prev, f }
+  end
+end
 if not bHost then
   hook(G, "GetNumGuestsInsidePark", plain("IN"))
   hook(G, "GetGuestAverageHappiness", plain("HAPPY"))
@@ -371,7 +393,7 @@ M.State = function()
 end
 M.Uninstall = function()
   MPZ.nGuestGen = MPZ.nGuestGen + 1
-  for _, x in ipairs(M.tPrev) do if rawget(x[1], x[2]) == x[4] then rawset(x[1], x[2], x[3]) end end
+  for i = #M.tPrev, 1, -1 do local x = M.tPrev[i] if rawget(x[1], x[2]) == x[4] then rawset(x[1], x[2], x[3]) end end
   M.tPrev, M.tHost, M.tWant = {}, {}, {}
   if MPZ.Coop and MPZ.Coop.H then MPZ.Coop.H.GUESTS, MPZ.Coop.H.GUESTQ, MPZ.Coop.H.GUESTA = nil, nil, nil end
 end
@@ -386,10 +408,11 @@ local tTurn, nTurn = {}, 0
 local function inTurn(r)
   if nTurn >= #tTurn then
     tTurn, nTurn = {}, 0
+    if nShopLooks < 2 then return end
     if M.tTurnAt and now() - M.tTurnAt < 20 then return end   -- (few of them: not all the time)
     M.tTurnAt = now()
     for _, h in pairs(W.habitat and W.habitat:GetHabitats() or {}) do tTurn[#tTurn + 1] = { h } end
-    for e in pairs(F:GetUIFacilityData() or {}) do tTurn[#tTurn + 1] = { e, true } tTurn[#tTurn + 1] = { e, false } end
+    for e in pairs(shops()) do tTurn[#tTurn + 1] = { e, true } tTurn[#tTurn + 1] = { e, false } end
   end
   while #r < 8 do
     nTurn = nTurn + 1
@@ -410,6 +433,7 @@ local function inTurn(r)
   end
 end
 M.Step = function()   -- one look, every 2 s (at once when a window opens)
+  shops()   -- (so that those there for some seconds are known when they are asked for)
   if bHost then
     if not anybody() then tFull = -100 return end
     local bFull = now() - tFull >= 20

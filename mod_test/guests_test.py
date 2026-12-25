@@ -28,7 +28,7 @@ class Game:
           GetDonationBoxSeasonTrivia = function(_, id) isBox(id) return { nLastDonation = N, nLargestDonation = N * 3, nNumLastSeasonDonations = 4 } end }
         function donations() return dump(DON:GetDonationBoxSpeciesThisSeason(BOX)) .. dump(DON:GetDonationBoxSeasonTrivia(BOX)) end
         function profit() local r = "" for p = 1, 4 do r = r .. dump(MON:GetSummaryForLastNQuarters(1, p)) end return r end
-        FAC = { GetAllExhibitEntityIDs = function() return { 72 + SH } end, GetUIFacilityData = function() return { [71 + SH] = { nUsage = 0.5, sName = "here " .. SH, nSales = N * 9, nRevenue = N * 5 } } end,
+        FAC = { GetAllExhibitEntityIDs = function() return { 72 + SH } end, GetAllFacilityEntityIDs = function() return MADE and { 71 + SH, 99 } or { 71 + SH } end, GetUIFacilityData = function() if MADE then STOPPED = true error("THE GAME STOPS") end return { [71 + SH] = { nUsage = 0.5, sName = "here " .. SH, nSales = N * 9, nRevenue = N * 5 } } end,
           GetSeasonTrivia = function(_, e) ASKED = (ASKED or 0) + 1 if e ~= 71 + SH then error("THE GAME STOPS") end return N, { nSales = N, nRevenue = N * 3 }, { nSales = 1, nRevenue = N }, { nSales = N * 9, nRevenue = N * 5 }, "opened here " .. SH end }
         RAWM, RAWF = {}, {} for k, f in pairs(MON) do RAWM[k] = f end for k, f in pairs(FAC) do RAWF[k] = f end
         function money() local a = {} local t = MON:GetSummaryForAllQuarters({}, a, 0) return dump(MON:GetSummaryForPeriod(1)) .. dump(MON:GetSummaryForPeriod(2)) .. dump(MON:GetLifetimeSummary()) .. dump(t) .. dump(a) end
@@ -116,6 +116,11 @@ for m in ['GUESTQ', 'GUESTQ|', 'GUESTQ|Q', 'GUESTQ|Q99,0;p1', 'GUESTQ|Q5,0;p7.00
     except Exception as e: r.append('ERROR ' + str(e))
 check('bad questions as well, and never about an object that is not there', all(x == 'OK|GUESTS' for x in r), r)
 net(h, [a, b], 21); check('after them the window is right again', b.g.window() == w[2] or b.g.window().startswith('556 '), b.g.window())
+for x in (h, a, b): x.L.execute('MADE = true MPZ.Coop.bBusy = true')
+r = [x.g.list()[0] for x in (h, a)]; net(h, [a, b], 30)
+check('a building is being made: its list is not read, neither by the mod nor for the window, which keeps what it showed', all(r) and not any(x.g.STOPPED for x in (h, a, b)), r)
+for x in (h, a, b): x.L.execute('MADE = nil MPZ.Coop.bBusy = false')
+check('... then read again', a.g.list()[0] == h.g.list()[0])
 a.L.execute('MPZ.GuestSync.Uninstall()'); check('the co-op is left: the game reads its own visitors again', a.g.window().startswith('210 0.21') and a.L.eval('(function() for x, y in pairs({ [RAWG] = G, [RAWM] = MON, [RAWF] = FAC }) do for k, f in pairs(x) do if y[k] ~= f then return false end end end return true end)()'))
 check('no error kept', h.L.eval('MPZ.GuestSync.sErr') is None and b.L.eval('MPZ.GuestSync.sErr') is None, (h.L.eval('MPZ.GuestSync.sErr'), b.L.eval('MPZ.GuestSync.sErr')))
 print('%d / %d reussis' % (ok, n)); raise SystemExit(0 if ok == n else 1)
