@@ -42,7 +42,7 @@ local tCalls = {
     SetOverpopulationExemption = "x", SetOverpopulationDescending = "e", SetSpeciesGenderStorageTag = "e", SetSpeciesGenderColourmorphExempt = "e" },
   habitatboundary = { SetRoofStatus = "e" },
   attractions = { OpenAttraction = "e", CloseAttraction = "e", SetAnimalTalkMonth = "e", CallJanitorToDomeEntrance = "e" },
-  rides = { OpenRide = "e", CloseRide = "e", SetTicketPrice = "e", SetStationLoadRules = "s" },
+  rides = { OpenRide = "e", CloseRide = "e", TestRide = "e", SetTicketPrice = "e", SetStationLoadRules = "s" },
   ridestation = { SetStationName = "t" },
   parkzone = { SetParkZoneName_PlayerOverride = "z" },   -- icons, bounds, visibility: only in a screen of the game's makers (and a wrong icon crashes)
   staff = { RequestJob = "j", WithdrawalJob = "j", SetFlexiColourForStaffType = "-", ResetFlexiColourForStaffType = "-",
