@@ -29,6 +29,21 @@ for i, n in enumerate(NAMES[:9]):
 print('   objects behind the thoughts: PC1 %s, PC2 %s' % (a[-1], b[-1]))
 for _ in range(5): e = both(ENTRANCE); time.sleep(1.5)
 check('the thoughts about the entrance: the same', e[0] == e[1], '%s | %s' % (e[0][:120], e[1][:120]))
+# a donation box placed by the host: its number is not the same in the two games
+act(1, "sOp='PLACE',sName='FAC_Guest_DonationBin_01',x=26,y=2.25,z=-384"); time.sleep(4)
+BOX = "(function() local W=api.world.GetWorldAPIs() local id=%s if not id or not MPZ.Coop.Exists(id) then return 'no box' end local D=W.scenery_guests local r={} for _,x in ipairs(D:GetDonationBoxSpeciesThisSeason(id)) do r[#r+1]=x.sSpecies..'='..string.format('%%.5g',x.nAmount) end table.sort(r) local k={} for n,v in pairs(D:GetDonationBoxSeasonTrivia(id)) do k[#k+1]=n..'='..tostring(v) end table.sort(k) return table.concat(r,' ')..'/'..table.concat(k,' ') end)()"
+nBox = val(1, 'tostring(MPZ.nLanPart)'); theirs = val(1, 'tostring(MPZ.Coop.TheirId(1, %s))' % nBox)
+for _ in range(6):
+    m = (val(1, BOX % nBox), val(2, BOX % theirs)); k = val(2, "(function() local n=0 for q in pairs(MPZ.GuestSync.tHost) do if q:sub(1,3)=='@D;' then n=n+1 end end return tostring(n) end)()")
+    if m[0] == m[1] and k == '1': break
+    time.sleep(1.2)
+check('a donation box: the same, and it is the host that answered', m[0] == m[1] and '/n' in m[0] and k == '1', '%s | %s known=%s (%s, %s)' % (m[0], m[1], k, nBox, theirs))
+PROFIT = "(function() local C,r=api.world.GetWorldAPIs().money,{} for p=1,3 do local t=C:GetSummaryForLastNQuarters(1,p) local n=0 for k,v in pairs(t or {}) do if type(v)=='number' and k~='nCash' then n=n+v*#k end end r[#r+1]=string.format('%.6g',n) end return table.concat(r,' ') end)()"
+for _ in range(6):
+    m = both(PROFIT)
+    if m[0] == m[1]: break
+    time.sleep(1.2)
+check('the seasons an objective about the profit counts: the same', m[0] == m[1] and m[0] != '0 0 0', '%s | %s' % m)
 MONEY = r"""(function() local W=api.world.GetWorldAPIs() local m=W.money local H,n=7,0 local function add(s) n=n+1 for i=1,#s do H=(H*31+s:byte(i))%1000000007 end end
 local function d(v,p) if type(v)=='table' then local k={} for x in pairs(v) do k[#k+1]=x end table.sort(k,function(a,b) return tostring(a)<tostring(b) end) for _,x in ipairs(k) do if x~='nCash' then d(v[x],p..'.'..tostring(x)) end end elseif type(v)=='number' then add(p..string.format('%.5g',v)) end end
 local r={} for i,t in ipairs({m:GetSummaryForPeriod(1) or {},m:GetSummaryForPeriod(2) or {},m:GetLifetimeSummary(),(m:GetSummaryForAllQuarters({}, {}, {}))}) do H,n=7,0 d(t,'') r[#r+1]=n..'#'..H end

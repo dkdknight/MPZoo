@@ -9,6 +9,9 @@
 - **New: the finances and the sales of the shops are those of the host for everybody**: this season, the seasons before, the whole
   history with its graph, and what each shop sold, earned and cost, in its window and in the list of the facilities; the donation
   boxes, and the seasons an objective about the profit counts, as well.
+- **Transport rides**: the tests of a ride started by one player start for everybody, and its name is shared (neither was sent). Its
+  number of trains and their speed no longer send the whole zoo again. Its opening, its ticket price and the loading rules and names
+  of its stations now find the ride by its first station.
 - **Fixed: leaving a co-op game at the very moment an action of another player was being applied** left the preview of that action
   open for ever: no building tool worked any more, and the game stopped when a blueprint was taken in hand (found with two PCs).
   With a plant or another object in hand, the game could even stop at once.

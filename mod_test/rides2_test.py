@@ -1,12 +1,12 @@
-"""The transport rides on two PCs: a blueprint of the game that holds one is placed by the host, then its settings (open, ticket, loading
+"""The transport rides on two PCs: one is built by the host, then its settings (open, ticket, loading
 rules and name of a station) are changed by each player in turn and read in the other game.
-    python rides2_test.py [blueprint path] [x] [z]   (a game running through the lobby)"""
+    python rides2_test.py [Steam_Train|Monorail|Safari|RiverBoat|Suspended_Gondola] [x] [z]   (a game running through the lobby)"""
 import sys, time
 from tlib import *
 for pc in (1, 2):
     if 'session=true' not in val(pc, 'MPZ.Link.State()'): sys.exit('PC%d: no running session' % pc)
 a = sys.argv[1:]
-PATH = a[0] if a else ''
+TYPE = a[0] if a else 'Steam_Train'
 X, Z = (float(a[1]), float(a[2])) if len(a) > 2 else (-420.0, -250.0)
 W = "local W=api.world.GetWorldAPIs() local R=W.rides local P=MPZ.SetSync.PeekKey "
 def fn(body): return "(function() %s %s end)()" % (W, body)
@@ -14,7 +14,7 @@ def fn(body): return "(function() %s %s end)()" % (W, body)
 STATE = fn("""local r={} for _,n in pairs(R:GetAllRides() or {}) do local s={} for _,e in pairs(R:GetStationsForRide(n) or {}) do
  local p=W.transform:CalculateWorldPosition(e) local l=R:GetStationLoadRules(e) or {} local k={} for x,v in pairs(l) do k[#k+1]=x..'='..(type(v)=='number' and string.format('%.3g',v) or tostring(v)) end table.sort(k)
  s[#s+1]=string.format('%.1f,%.1f',p:GetX(),p:GetZ())..'<'..tostring(api.ui2.GetEntityName(e))..'>('..table.concat(k,',')..')' end table.sort(s)
- r[#r+1]='ticket='..tostring(R:GetTicketPrice(n))..' open='..(R:IsOpen(n) and 'open' or R:IsTesting(n) and 'testing' or 'closed')..' '..table.concat(s,' ') end table.sort(r) return #r..' '..table.concat(r,' // ')""".replace('\n', ' '))
+ local h=api.track.GetTrackHolder(n) r[#r+1]=tostring(api.ui2.GetEntityName(n))..' trains='..tostring(W.track:GetNumTrains(h))..' speed='..string.format('%.3g',(W.track:GetPoweredTrainsSpeed_Current_Min_Max(h)) or 0)..' ticket='..tostring(R:GetTicketPrice(n))..' open='..(R:IsOpen(n) and 'open' or R:IsTesting(n) and 'testing' or 'closed')..' '..table.concat(s,' ') end table.sort(r) return #r..' '..table.concat(r,' // ')""".replace('\n', ' '))
 def same(what, was=None, sec=12):
     t = time.time()
     while True:
@@ -23,24 +23,30 @@ def same(what, was=None, sec=12):
         time.sleep(1.5)
     check(what, u == w and u != was and not u.startswith('ERR'), '' if u == w and u != was else '%s | %s' % (u[:260], w[:260])); return u
 n0 = val(1, fn("local n=0 for _ in pairs(R:GetAllRides() or {}) do n=n+1 end return tostring(n)")); s0 = val(2, 'MPZ.Link.nSyncs')
-if PATH:
-    for dx, dz in ((0, 0), (0, -80), (80, 0), (80, -80)):
-        lua(1, "MPZ.tBp={sPath='%s',x=%s,z=%s,fx=0,fz=1} return dofile('%st_bp2.lua')" % (PATH, X + dx, Z + dz, D), 4)
-        for _ in range(45):
-            time.sleep(2); r = val(1, 'tostring(MPZ.sBp)')
-            if r.startswith(('PLACED', 'REFUSED', 'ERROR')): break
-        print('     PC1 at %g %g: %s' % (X + dx, Z + dz, r[:200]), flush=True)
-        if r.startswith('PLACED'): break
-    check('a blueprint with a ride placed by the host', r.startswith('PLACED'), r[:200]); time.sleep(8)
+for x, z in ((X, Z), (X, Z - 150), (330, -250), (250, -420)):
+    lua(1, "MPZ.tRide={sType='%s',x=%s,z=%s,bLoop=true} return dofile('%st_ride.lua')" % (TYPE, x, z, D), 4)
+    for _ in range(30):
+        time.sleep(1.5); r = val(1, 'tostring(MPZ.sRide)')
+        if r != 'running': break
+    print('     PC1 at %g %g: %s' % (x, z, r[:200]), flush=True)
+    if r.startswith('DONE'): break
+check('a ride built by the host as the tools of the game do', r.startswith('DONE'), r[:200]); time.sleep(8)
 u = same('the same rides, stations and rules in both games', sec=60)
 check('there is a ride to try', int(u.split()[0]) > 0 if u.split()[0].isdigit() else False, u[:100])
 s1 = val(2, 'MPZ.Link.nSyncs'); print('     zoo sent again for the ride: %s -> %s' % (s0, s1))
+# (a change of the window of the ride, made and committed as the edit mode does)
+CHANGE = ("local o=api.track.GetTrackHolder(n) local h=W.editors:CreateUndoOperationsHierarchy() %s MPZ.sTr='running' MPZ.tTasks[#MPZ.tTasks+1]=api.task.Spawn(function() local U,Y=api.undo,api.task.YieldFrame "
+          "while U.IsPreviewingChangeList() do if Y() then return end end local wt,pt=U.PreviewChangeList(h:GetFullUndoChangeList()) while not U.IsOperationComplete(wt) do if Y() then return end end "
+          "local b,k=U.CanCommitPreview(pt),0 while b==nil and k<300 do if Y() then return end k=k+1 b=U.CanCommitPreview(pt) end if b then U.CommitPreview(pt) U.Checkpoint({}) MPZ.sTr='DONE' else U.CancelPreview(pt) MPZ.sTr='REFUSED' end end)")
 FIRST = "local n,e for _,x in pairs(R:GetAllRides()) do n=x for _,y in pairs(R:GetStationsForRide(x)) do e=y break end break end "
 if int(u.split()[0]) > 0 if u.split()[0].isdigit() else False:
     for pc in (1, 2):
         for what, code in (('ticket', "R:SetTicketPrice(n, %d)" % (300 + pc * 50)),
                            ('loading rules', "local l=R:GetStationLoadRules(e) l.maxWait=(l.maxWait or 30)+%d l.maxWaitEnabled=true R:SetStationLoadRules(e,l)" % (pc * 5)),
                            ('name of a station', "W.ridestation:SetStationName(W.ridestation:GetRideStationEditToken(e),'Gare %d')" % pc),
+                           ('name of the ride', "api.track.SetRideName(api.track.GetTrackHolder(n),'Petit train %d')" % pc),
+                           ('speed', CHANGE % "local c,lo,hi=W.track:GetPoweredTrainsSpeed_Current_Min_Max(o) W.track:SetPoweredTrainsSpeed(h,o,c>(lo+hi)/2 and lo or hi)"),
+                           ('number of trains', CHANGE % "local lo,hi=W.track:GetMinMaxTrains(o) local c=W.track:GetNumTrains(o) W.track:SetNumTrains(h,o,c<hi and c+1 or lo)"),
                            ('tests started', "R:TestRide(n)"), ('ride closed', "R:CloseRide(n)")):
             r = lua(pc, W + FIRST + code + " return 'done'", 4)[0]
             if r != 'done': check('%s set by PC%d' % (what, pc), False, r[:200]); continue
