@@ -18,11 +18,14 @@ class Game:
           GetGlobalAverageNeedHistory = function() return { { nHunger = 0 / 0 }, { nHunger = N / 1000 } } end, GetGlobalThoughtsHistory = function() return { { nPositiveThoughtsPercentage = N / 10 } } end }
         local function sum(n) return { nShops = n * 10.5, nParkEntranceTickets = n, nWages = -7, PerAnimal = { Boar = n } } end
         MON = { GetSummaryForPeriod = function(_, n) if n == 1 then return sum(N) end if n == 2 and not FIRST then return sum(N + 1) end end, GetLifetimeSummary = function() return sum(N * 100) end,
-          GetSummaryForAllQuarters = function(_, t, a, b) for y = 1, 2 do t[y] = {} for q = 1, 4 do t[y][q] = sum(N + y * 10 + q) a[#a + 1] = y * 4 + q end end b.Boar = N return t end }
-        FAC = { GetAllExhibitEntityIDs = function() return { 72 + SH } end, GetUIFacilityData = function() return { [71 + SH] = { nUsage = 0 } } end,
-          GetSeasonTrivia = function(_, e) if e ~= 71 + SH then error("THE GAME STOPS") end return N, { nSales = N, nRevenue = N * 3 }, { nSales = 1, nRevenue = N }, { nSales = N * 9, nRevenue = N * 5 }, "opened here " .. SH end }
+          GetSummaryForAllQuarters = function(_, t, a, n) if type(n) ~= "number" then error("THE GAME STOPS") end for y = 1, 2 do t[y] = {} for q = 1, 4 do if y * 4 + q <= (LASTQ or 12) then t[y][q] = sum(N + y * 10 + q) if ONLY then t[y][q][ONLY] = N end a[#a + 1] = y * 4 + q end end end return t, a, 2, 8, 1, 4 end }
+        -- (as the window of the finances: each line of the last season is added up over all of them, a missing one is an error)
+        function addUp() local t = MON:GetSummaryForAllQuarters({}, {}, 0) local s = 0 for _, k in ipairs({ "nShops", ONLY or "nWages", "Animal_Host" }) do for _, y in pairs(t) do for _, q in pairs(y) do s = s + q[k] end end end return s end
+        FAC = { GetAllExhibitEntityIDs = function() return { 72 + SH } end, GetUIFacilityData = function() return { [71 + SH] = { nUsage = 0.5, sName = "here " .. SH, nSales = N * 9, nRevenue = N * 5 } } end,
+          GetSeasonTrivia = function(_, e) ASKED = (ASKED or 0) + 1 if e ~= 71 + SH then error("THE GAME STOPS") end return N, { nSales = N, nRevenue = N * 3 }, { nSales = 1, nRevenue = N }, { nSales = N * 9, nRevenue = N * 5 }, "opened here " .. SH end }
         RAWM, RAWF = {}, {} for k, f in pairs(MON) do RAWM[k] = f end for k, f in pairs(FAC) do RAWF[k] = f end
-        function money() local a, b = {}, {} local t = MON:GetSummaryForAllQuarters({}, a, b) return dump(MON:GetSummaryForPeriod(1)) .. dump(MON:GetSummaryForPeriod(2)) .. dump(MON:GetLifetimeSummary()) .. dump(t) .. dump(a) .. dump(b) end
+        function money() local a = {} local t = MON:GetSummaryForAllQuarters({}, a, 0) return dump(MON:GetSummaryForPeriod(1)) .. dump(MON:GetSummaryForPeriod(2)) .. dump(MON:GetLifetimeSummary()) .. dump(t) .. dump(a) end
+        function list() local x = FAC:GetUIFacilityData()[71 + SH] return x.nSales .. " " .. x.nRevenue .. " " .. x.nUsage, x.sName end
         function sales() local a, b, c, d, o = FAC:GetSeasonTrivia(71 + SH) return a .. dump(b) .. dump(c) .. dump(d), o end
         RAWG = {} for k, f in pairs(G) do RAWG[k] = f end
         P = { GetParkVisitorSeasonStats = function() return N * 2, 0, N * 9, N * 3 end, GetTimeOfMonth = function() return date(NOW + 2) end }
@@ -75,8 +78,14 @@ a.g.exhibit(); net(h, [a, b], 1); check('an exhibit, with its animals', '77&78' 
 a.g.money(); a.g.sales(); net(h, [a, b], 1)
 check('the finances: seasons, whole history and species as in the host game', a.g.money() == h.g.money(), (a.g.money()[:300], h.g.money()[:300]))
 check('the sales of a shop as well; the day it opened stays its own', a.g.sales()[0] == h.g.sales()[0] and a.g.sales()[1] == 'opened here 1000', (a.g.sales(), h.g.sales()))
+check('the list of the facilities: the same sales, and its own names', a.g.list()[0] == h.g.list()[0] and a.g.list()[1] == 'here 1000', (a.g.list(), h.g.list()))
+check('the window of a shop reads once, when it opens: already those of the host, for a guest that never looked', b.g.sales()[0] == h.g.sales()[0], (b.g.sales(), h.g.sales()))
+h.L.execute('ONLY = "Animal_Host"'); a.L.execute('ONLY, LASTQ = "Animal_Here", 11'); a.g.money(); net(h, [a, b], 12); a.g.money(); net(h, [a, b], 1)
+try: r = a.g.addUp()
+except Exception as e: r = str(e)
+check('a season or a species that only one game has: the window adds up all the same', isinstance(r, (int, float)) and a.L.eval('MON:GetSummaryForAllQuarters({}, {}, 0)[2][4] == nil') is True, r); h.L.execute('ONLY = nil'); a.L.execute('ONLY, LASTQ = nil, nil')
 h.L.execute('FIRST = true'); a.L.execute('FIRST = true'); net(h, [a, b], 3); check('no season before this one: none here either', a.L.eval('MON:GetSummaryForPeriod(2) == nil') is True); h.L.execute('FIRST = nil'); a.L.execute('FIRST = nil')
-net(h, [a, b], 20); a.take(); a.g.frames(200); t = a.take(); check('the windows are closed: only the habitat is asked for, now and then', len(t) <= 1 and all(m.count('|') == 1 and '1.00,2' in m for m in t), t)
+net(h, [a, b], 20); a.take(); a.g.frames(200); t = a.take(); check('the windows are closed: only the habitat and the shop are asked for, now and then', len(t) <= 1 and all(m.count('|') == 3 and '@M' not in m for m in t), t)
 a.g.frames(1400); check('the host is away for more than a minute: the game shows its own visitors', a.g.window().startswith('210 0.21'), a.g.window()[:60])
 c = Game('ip', 9000, 77); a.take(); net(h, [a, b, c], 0.2); check('a guest arrives: it has everything at once', c.g.window() == b.g.window(), c.g.window()[:80])
 h.L.execute('MPZ.Link = { tPeers = {} }'); h.take(); h.g.N = 556; h.g.frames(400); check('the host alone: nothing is read nor sent', h.take() == []); h.L.execute('MPZ.Link.tPeers[1] = { bHello = true }'); net(h, [a, b], 3)

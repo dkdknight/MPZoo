@@ -55,4 +55,6 @@ L.execute('N = { from = function() return 1 end, close = function() CLOSED = tru
           'if bRead or i == 60 then while WAIT > 0 do WAIT = WAIT - 1 M.Seen(20) end M.Seen(-1) end WATCH() end return CLOSED end')
 r = [L.eval('minute(%s, %s)' % x) for x in (('true', 'true'), ('true', 'false'), ('false', 'true'), ('false', 'false'))]
 check('a silent link is closed after 45 s, one that speaks is not, one that is not read either until it is', r == [False, True, False, True], r)
+L.execute('MPZ.Coop = { tAct = 0 } NOW = 100 M.sState, M.tPeers, M.tDry, CLOSED = "idle", { { tLastRx = 50 } }, 40, false WATCH() R1 = CLOSED NOW = 121 M.tPeers = { { tLastRx = 50 } } WATCH()')
+check('an action that has run for two minutes will never end: the link is made again', g.R1 is False and g.CLOSED is True, (g.R1, g.CLOSED))
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)

@@ -921,8 +921,8 @@ M.Tick = function()
     if M.sState ~= "idle" or not p.tLastRx then p.tLastRx = t
     -- (nothing is read while a row of actions kept from before is applied: what the others sent meanwhile waits unread, and they
     -- are not silent. Judged only when everything that arrived was read a moment ago. Two PCs, 25/12/2026: the zoo was sent
-    -- again after 45 s of edits)
-    elseif t - p.tLastRx > 45 and t - (M.tDry or -100) < 5 then
+    -- again after 45 s of edits. But one same action that lasts two minutes will never end: the link is made again)
+    elseif t - p.tLastRx > 45 and (t - (M.tDry or -100) < 5 or MPZ.Coop and MPZ.Coop.tAct and t - MPZ.Coop.tAct > 120) then
       L("peer " .. k .. " silent for 45 s: its connection is closed")
       if M.sRole == "host" then pcall(N.drop, k) else pcall(N.close) end
       M.Events()

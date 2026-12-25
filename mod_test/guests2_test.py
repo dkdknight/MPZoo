@@ -29,6 +29,18 @@ for i, n in enumerate(NAMES[:9]):
 print('   objects behind the thoughts: PC1 %s, PC2 %s' % (a[-1], b[-1]))
 for _ in range(5): e = both(ENTRANCE); time.sleep(1.5)
 check('the thoughts about the entrance: the same', e[0] == e[1], '%s | %s' % (e[0][:120], e[1][:120]))
+MONEY = r"""(function() local W=api.world.GetWorldAPIs() local m=W.money local H,n=7,0 local function add(s) n=n+1 for i=1,#s do H=(H*31+s:byte(i))%1000000007 end end
+local function d(v,p) if type(v)=='table' then local k={} for x in pairs(v) do k[#k+1]=x end table.sort(k,function(a,b) return tostring(a)<tostring(b) end) for _,x in ipairs(k) do if x~='nCash' then d(v[x],p..'.'..tostring(x)) end end elseif type(v)=='number' then add(p..string.format('%.5g',v)) end end
+local r={} for i,t in ipairs({m:GetSummaryForPeriod(1) or {},m:GetSummaryForPeriod(2) or {},m:GetLifetimeSummary(),(m:GetSummaryForAllQuarters({}, {}, {}))}) do H,n=7,0 d(t,'') r[#r+1]=n..'#'..H end
+local s={} for e in pairs(W.facilities:GetUIFacilityData()) do local c,a,b,l=W.facilities:GetSeasonTrivia(e) H,n=7,0 d(a,'') d(b,'') d(l,'') s[#s+1]=tostring(MPZ.SetSync.PeekKey(e))..'>'..tostring(l.nSales)..'#'..H end table.sort(s)
+return table.concat(r,' ')..'|'..table.concat(s,' ') end)()""".replace('\n', ' ')
+for _ in range(9):   # (the history and the sales are asked while somebody looks, four at a time)
+    m = [q.split('|') for q in both(MONEY)]
+    if len(m[0]) == 2 and m[0] == m[1]: break
+    time.sleep(1.2)
+for i, n in enumerate(('this season', 'the season before', 'since the start', 'the whole history')):
+    u, w = [(q[0].split() + ['?'] * 4)[i] for q in m]; check('finances, %s: the same' % n, u == w and u != '?', '%s | %s' % (u, w))
+check('the sales of every shop: the same', len(m[0]) == 2 and m[0][-1] == m[1][-1] and '>' in m[0][-1], '%s | %s' % (m[0][-1][:110], m[1][-1][:110]))
 HAB = r"""(function() local W=api.world.GetWorldAPIs() local r={} for _,h in ipairs(W.habitat:GetHabitats()) do local t=W.habitat:GetAnimalsInHabitat(h) t[#t+1]=h
  local x=W.guests:GetGlobalThoughtSummaryForEntities(5,t,0.001) local s={} for _,y in ipairs(x) do s[#s+1]=y.sUIString..'='..y.nCount end r[#r+1]=#t..':'..table.concat(s,' ') end table.sort(r) return #r..' '..table.concat(r,'/') end)()""".replace('\n', ' ')
 e = both(HAB)   # (read once, as the window of a habitat does when it opens)
@@ -36,7 +48,7 @@ check('the thoughts about each habitat, at the first look: the same', e[0] == e[
 for pc in (1, 2): lua(pc, "local W=api.world.GetWorldAPIs() W.InfoPopUpComponent:CreateAndOpenInfoPopUpForEntity(W.habitat:GetHabitats()[1]) return 1", 4)
 time.sleep(4); check('the window of a habitat opens, the games hold', alive(1) and alive(2))
 lua(1, "local h=%s h:ChangeSimulationSpeedSettings(false, h.nTimeScaleIndex) return 1" % HUD, 4)
-for tab in ('guests', 'overview'):
+for tab in ('guests', 'overview', 'finances'):
     for pc in (1, 2): lua(pc, "%s:SwitchUIMode(true, 'ParkManagement', '%s') return 1" % (HUD, tab), 4)
     time.sleep(8); check('the window "%s" of the game stays open, the games hold' % tab, alive(1) and alive(2))
     for pc in (1, 2): lua(pc, "%s:SwitchUIMode(false, 'ParkManagement') return 1" % HUD, 4)

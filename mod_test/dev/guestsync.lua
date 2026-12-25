@@ -180,9 +180,8 @@ local function isShop(e)
 end
 local function about(q)
   if q == "@M" then
-    local tMonths, tSpecies = {}, {}
-    local t = C:GetSummaryForAllQuarters({}, tMonths, tSpecies)
-    return pack(t, tSpecies)
+    local t = C:GetSummaryForAllQuarters({}, {}, 0)   -- (as the window of the finances calls it)
+    return pack(t)
   end
   local sShop = q:match("^@S;(.+)$")
   if sShop then
@@ -208,7 +207,7 @@ MPZ.Coop.H.GUESTQ = function(a)
   for i = 2, math.min(#a, 9) do
     if a[i] ~= "" then
       local ok, s = pcall(about, unesc(a[i]))
-      if ok and s then r[#r + 1] = a[i] .. "|" .. s end
+      if ok and s then r[#r + 1] = a[i] .. "|" .. s elseif not ok and not M.sErr then M.sErr = a[i]:sub(1, 40) .. " " .. tostring(s) L("error " .. M.sErr) end
     end
   end
   return #r > 0 and "GUESTA|" .. table.concat(r, "|") or "OK|GUESTS"
@@ -310,11 +309,22 @@ if not bHost then
     if t and (own[1] ~= nil or next(t[1])) then own[1], own.n = over(copy(own[1]) or {}, t[1]), math.max(own.n, 1) end
   end)
   hookOver(C, "GetLifetimeSummary", function(own) local t = host("ML") if t and own[1] ~= nil then own[1] = over(copy(own[1]), t[1]) end end)
-  hookOver(C, "GetSummaryForAllQuarters", function(own, _, _, tSpecies)
+  hookOver(C, "GetSummaryForAllQuarters", function(own)
     local x = asked("@M")
     if not x or type(own[1]) ~= "table" then return end
-    over(own[1], x.t[1])
-    if type(tSpecies) == "table" and type(x.t[2]) == "table" then over(tSpecies, x.t[2]) end
+    -- (only the seasons this game has as well. The window adds up each line over all the seasons and stops on a missing one: a
+    -- species whose animals were given something in one game only is put at zero where it has no line)
+    local tLines = {}
+    for nYear, y in pairs(own[1]) do
+      local yH = x.t[1][nYear]
+      for n, q in pairs(type(y) == "table" and y or {}) do
+        if type(q) == "table" then
+          if type(yH) == "table" and type(yH[n]) == "table" then over(q, yH[n]) end
+          for k, v in pairs(q) do if type(v) == "number" then tLines[k] = true end end
+        end
+      end
+    end
+    for _, y in pairs(own[1]) do for _, q in pairs(type(y) == "table" and y or {}) do if type(q) == "table" then for k in pairs(tLines) do if q[k] == nil then q[k] = 0 end end end end end
   end)
   hookOver(F, "GetSeasonTrivia", function(own, e)   -- (the last one, the day it opened, is this game's)
     local k = keyOf(e)
@@ -322,6 +332,15 @@ if not bHost then
     if not x then return end
     if type(own[1]) == "number" then own[1] = x.t[1] end
     for i = 2, 4 do if type(own[i]) == "table" and type(x.t[i]) == "table" then own[i] = over(copy(own[i]), x.t[i]) end end
+  end)
+  hookOver(F, "GetUIFacilityData", function(own)   -- (the list of the facilities: what each made since it opened)
+    if type(own[1]) ~= "table" then return end
+    for e, row in pairs(own[1]) do
+      local k = type(row) == "table" and keyOf(e)
+      local x = k and M.tHost["@S;" .. k]
+      local t = x and now() - x.nAt <= 120 and x.t[4]
+      if type(t) == "table" then for _, n in ipairs({ "nSales", "nRevenue", "nCosts", "nWages", "nSpecificCosts" }) do if type(row[n]) == "number" and type(t[n]) == "number" then row[n] = t[n] end end end
+    end
   end)
 end
 
@@ -341,24 +360,30 @@ local function anybody()
   for _, p in pairs(K.tPeers) do if p.bHello then return true end end
   return false
 end
--- four habitats at each look, all of them in turn: what the window of a habitat shows is then known before it opens
+-- eight questions at each look, about all the habitats and shops in turn: their windows read these things once, when they open
 local tTurn, nTurn = {}, 0
-local function habitats(r)
+local function inTurn(r)
   if nTurn >= #tTurn then
     tTurn, nTurn = {}, 0
-    for _, h in pairs(W.habitat and W.habitat:GetHabitats() or {}) do tTurn[#tTurn + 1] = h end
-    if M.tTurnAt and now() - M.tTurnAt < 20 then nTurn = #tTurn return end   -- (few habitats: not all the time)
+    if M.tTurnAt and now() - M.tTurnAt < 20 then return end   -- (few of them: not all the time)
     M.tTurnAt = now()
+    for _, h in pairs(W.habitat and W.habitat:GetHabitats() or {}) do tTurn[#tTurn + 1] = { h } end
+    for e in pairs(F:GetUIFacilityData() or {}) do tTurn[#tTurn + 1] = { e, true } tTurn[#tTurn + 1] = { e, false } end
   end
-  for _ = 1, 4 do
+  while #r < 8 do
     nTurn = nTurn + 1
-    local h = tTurn[nTurn]
-    if not h then return end
+    local x = tTurn[nTurn]
+    if not x then return end
+    local h, q = x[1], nil
     if T:HasTransform(h) then
-      local t = {}
-      for _, e in ipairs(W.habitat:GetAnimalsInHabitat(h) or {}) do t[#t + 1] = e end
-      t[#t + 1] = h
-      local q = question(t, 5, 0.001)
+      if x[2] == true then local k = keyOf(h) q = k and "@S;" .. k
+      elseif x[2] == false then q = question({ h }, 5, 0.005)   -- (as ShopInfoPopUp asks)
+      else
+        local t = {}
+        for _, e in ipairs(W.habitat:GetAnimalsInHabitat(h) or {}) do t[#t + 1] = e end
+        t[#t + 1] = h
+        q = question(t, 5, 0.001)
+      end
       if q and not M.tWant[q] then r[#r + 1] = esc(q) end
     end
   end
@@ -374,14 +399,14 @@ M.Step = function()   -- one look, every 2 s (at once when a window opens)
   end
   local r = {}
   for q, t in pairs(M.tWant) do
-    if now() - t > 6 then M.tWant[q], M.tSentAt[q] = nil, nil else r[#r + 1] = q end
+    if now() - t > 6 then M.tWant[q], M.tSentAt[q] = nil, nil elseif q ~= "@M" or now() - (M.tSentAt[q] or -100) >= 10 then r[#r + 1] = q end   -- (the whole history of the zoo is long)
   end
   -- (four at a time, those asked the longest ago first: none is left out when many are open)
   table.sort(r, function(a, b) local x, y = M.tSentAt[a] or 0, M.tSentAt[b] or 0 if x ~= y then return x < y end return a < b end)
   for i = #r, 1, -1 do if i > 4 then r[i] = nil else M.tSentAt[r[i]] = now() r[i] = esc(r[i]) end end
   for q, x in pairs(M.tHost) do if q:find("^[Q@]") and now() - x.nAt > 120 then M.tHost[q] = nil end end
   if not host("IN") then MPZ.Coop.N.send("GUESTQ|ALL") return end
-  habitats(r)
+  inTurn(r)
   if #r > 0 then M.nAsked = M.nAsked + 1 MPZ.Coop.N.send("GUESTQ|" .. table.concat(r, "|")) end
 end
 MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
