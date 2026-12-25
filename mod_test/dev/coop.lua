@@ -598,7 +598,7 @@ HD.leaveTrack0 = function(sKey)
   for _, B in ipairs({ BU, require("Editors.Shared.BaseEditMode") }) do
     local ok, b = pcall(function()
       local m = api.world.GetWorldAPIs().ModeHelperComponent:GetCurrentMode(B.GetModeHelperEntity())
-      return type(m) == "table" and rawget(m, "rideStationEntity") and rawget(m, "bRestoreOldModelOnCancel")
+      return type(m) == "table" and rawget(m, "rideStationEntity") and rawget(m, "bRestoreOldModelOnCancel") and not rawget(m, "bDidCommitPreview")
     end)
     if ok and b then return false end
   end
@@ -613,6 +613,8 @@ end
 -- HD.nRideDone: all changes, undos left out; nRideStep: what it was at the last step; tRideLast: ride -> its last description)
 HD.nRide, HD.nRideDone, HD.nRideStep, HD.tRideN, HD.tRideLast = 0, 0, 0, {}, {}
 HD.rideDone = function(sKey)
+  -- (named as this game names it: two games may round the place of a ride differently in the last figure)
+  if sKey then local ok, k = pcall(function() local e = MPZ.SetSync.RideAt(sKey) return e and MPZ.SetSync.RideKey(e) end) if ok and k then sKey = k end end
   HD.nRideDone = HD.nRideDone + 1
   if sKey then HD.tRideN[sKey] = (HD.tRideN[sKey] or 0) + 1 else HD.nRide = HD.nRide + 1 end
 end
@@ -2167,7 +2169,7 @@ H.PARTS = function(a)
   local bOk, r = commit(clh, vPos, bRide and MPZ.TrackMsg.Shown or nil), {}
   for i, m in ipairs(tMap) do if bOk and m[1] then idsOf(nFrom)[m[2]] = m[1] end r[i] = tostring(m[1]) .. ":" .. tostring(m[2]) end
   if nSkip > 0 then L("PARTS: " .. nSkip .. " unknown here") end
-  if not bOk and bRide then return "REFUSED|PARTS|a ride of the selection" end
+  if not bOk and bRide then return "REFUSED|PARTS|a ride of the selection|" .. table.concat(r, ",") end
   return (bOk and "OK" or "REFUSED") .. "|PARTS|" .. table.concat(r, ",")
 end
 -- MOVE|localId|px|...|scale
@@ -3328,7 +3330,7 @@ end
 -- here goes on just after them. When that object is not run (no zoo yet, or a game that changed), the task does it, as before.
 HD.tAt, HD.nToolBeat = {}, nil
 HD.toolStep = function(o)
-  if o.nLast == MPZ.nTicks or coroutine.status(o.co) ~= "suspended" then return end
+  if HD.bLeaving and not bStop or o.nLast == MPZ.nTicks or coroutine.status(o.co) ~= "suspended" then return end
   o.nLast = MPZ.nTicks
   local ok, err = coroutine.resume(o.co)
   if not ok then L("a task of the session ended: " .. tostring(err)) end
@@ -3347,25 +3349,37 @@ HD.hookTools = function()
   if type(h) ~= "table" or type(h.Advance) ~= "function" then L("the editing tools of the game are not found: the changes of the others are made from a task") return end
   local prev, own = h.Advance, rawget(h, "Advance")
   local fn = function(self, ...)
+    -- (the game is being left without this session being told: DarwinWorld.OnUnload lets the tools end. Nothing more is changed)
+    if self.bDeactivating then HD.bLeaving = true return prev(self, ...) end
     prev(self, ...)
     if not bStop and not MPZ.bTaskPhase then pcall(HD.toolBeat) end   -- (bTaskPhase: tests, to compare)
   end
   rawset(h, "Advance", fn)
+  HD.nToolBeat = MPZ.nTicks   -- (so that nothing is made from the task before the tools ran once)
   HD.unhookTools = function() if rawget(h, "Advance") == fn then rawset(h, "Advance", own) end end
 end
 -- fn yields with coroutine.yield() once a frame; it gets true when the zoo is being left
 HD.atTools = function(fn)
   local o = { co = coroutine.create(fn) }
   HD.tAt[#HD.tAt + 1] = o
-  MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+  local h = api.task.Spawn(function()
     while coroutine.status(o.co) ~= "dead" do
-      if bStop or not HD.nToolBeat or MPZ.nTicks - HD.nToolBeat > 3 then HD.toolStep(o) end
+      -- (a frame is one or two ticks: boot.lua)
+      if bStop or not HD.nToolBeat or MPZ.nTicks - HD.nToolBeat > 8 then
+        if not bStop and not HD.bLeaving then
+          tStats.nTaskStep = (tStats.nTaskStep or 0) + 1
+          if tStats.nTaskStep == 1 then L("the editing tools do not run: the changes of the others are made from a task meanwhile") end
+        end
+        HD.toolStep(o)
+      end
       if api.task.YieldFrame() then
         if coroutine.status(o.co) == "suspended" then coroutine.resume(o.co, true) end
         return
       end
     end
   end)
+  MPZ.tTasks[#MPZ.tTasks + 1] = h
+  return h
 end
 MPZ.Coop.AtTools = HD.atTools
 do local ok, err = pcall(HD.hookTools) if not ok then L("editing tools: " .. tostring(err)) end end
@@ -3587,7 +3601,7 @@ HD.atTools(function()
               answered(k, { tonumber(a[3]) })
             elseif a[2] == "PARTS" then
               local t = {}
-              for x, y in tostring(a[3]):gmatch("(%d+):(%d+)") do t[#t + 1] = tonumber(x) if a[1] == "OK" then idsOf(k)[tonumber(x)] = tonumber(y) end end
+              for x, y in (tostring(a[3]) .. "," .. tostring(a[4])):gmatch("(%d+):(%d+)") do t[#t + 1] = tonumber(x) if a[1] == "OK" then idsOf(k)[tonumber(x)] = tonumber(y) end end
               answered(k, t)
             end
             if a[1] == "OK" and a[2] == "BLUEPRINT" then

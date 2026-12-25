@@ -17,17 +17,19 @@ def world(helper='{ Advance = nil }'):
     -- one frame: the tools of the game (or not), then the tasks
     frame = function(bTools) MPZ.nTicks = MPZ.nTicks + 1 if bTools then HELPER:Advance(1) end for _, c in ipairs(TASKS) do if coroutine.status(c) == "suspended" then assert(coroutine.resume(c, END)) end end end
     N, WHERE = 0, "" ''' % helper)
-    L.execute(blk)
+    L.execute('tStats = {}'); L.execute(blk)
     L.execute('go = function() HD.atTools(function() while true do N = N + 1 ORDER = (ORDER or "") .. "m" if coroutine.yield() then WHERE = "left" return end end end) end')
     return L
 L = world(); G = L.globals(); L.execute('go()')
 L.execute('N, ORDER = 0, "" for _ = 1, 10 do frame(true) end'); check('with the tools: once a frame, just after them', G.N == 10 and G.ORDER == 'gm' * 10, (G.N, G.ORDER))
-L.execute('N = 0 for _ = 1, 10 do frame(false) end'); check('the tools no longer run: the task goes on, three frames later', G.N == 7, G.N)
+L.execute('N = 0 for _ = 1, 10 do frame(false) end'); check('the tools no longer run: the task goes on, a few frames later', G.N == 2, G.N)
 L.execute('N = 0 for _ = 1, 10 do frame(true) end'); check('they run again: once a frame', G.N == 10, G.N)
 L.execute('END = true frame(true)'); check('the zoo is left: it is told so, and ends', G.WHERE == 'left', G.WHERE)
 L.execute('frame(true) frame(true)'); check('... and is forgotten', L.eval('#HD.tAt') == 0, L.eval('#HD.tAt'))
+L = world(); G = L.globals(); L.execute('N = 0 go()'); check('nothing from the task before the tools ran once', G.N == 0, G.N)
+L.execute('frame(true) N = 0 HELPER.bDeactivating = true for _ = 1, 20 do frame(true) end for _ = 1, 20 do frame(false) end'); check('the game is being left: nothing more is done', G.N == 0, G.N)
 L = world(); G = L.globals(); L.execute('go() HD.atTools(function() coroutine.yield() error("x") end) N = 0 for _ = 1, 5 do frame(true) end')
 check('one that fails is said, the others go on', G.N == 5 and L.eval('#LOG') == 1, (G.N, L.eval('#LOG')))
 L.execute('bStop = true N = 0 HD.unhookTools() for _ = 1, 3 do frame(true) end'); check('the session ends: the tools are given back, the task ends what runs', G.N == 3 and L.eval('rawget(HELPER, "Advance")') is None, G.N)
-L = world('nil'); G = L.globals(); L.execute('go() N = 0 for _ = 1, 5 do frame(false) end'); check('no tools found: from the task at every frame, as before', G.N == 5 and L.eval('#LOG') == 1, G.N)
+L = world('nil'); G = L.globals(); L.execute('go() N = 0 for _ = 1, 5 do frame(false) end'); check('no tools found: from the task at every frame, as before', G.N == 5 and L.eval('#LOG') == 2, G.N)
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)

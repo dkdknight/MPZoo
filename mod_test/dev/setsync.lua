@@ -144,7 +144,15 @@ local function rebuild()
 end
 local function fresh() if not tMap or api.time.GetTotalTimeUnscaled() - tMapTime > 2 then rebuild() end end
 local function toPeer(e) fresh() local k = tKeyOf[e] if not k then rebuild() k = tKeyOf[e] end return k end
-local function fromPeer(sKey) fresh() local e = tMap[sKey] if not e then rebuild() e = tMap[sKey] end return e end
+local stationNear
+local function fromPeer(sKey)
+  fresh()
+  local e = tMap[sKey]
+  if not e then rebuild() e = tMap[sKey] end
+  -- (a station of a ride that was moved: the two games may round its place differently in the last figure)
+  if not e then local k = tostring(sKey):match("^(.-)#1$") if k and stationNear then local ok, x = pcall(stationNear, k) e = ok and x or nil end end
+  return e
+end
 M.Key, M.Find = toPeer, fromPeer
 -- the same for something only shown (guestsync.lua): what is not in the lists is not looked for again each time, the lists are at most 20 s old
 local function recent() if not tMap or api.time.GetTotalTimeUnscaled() - tMapTime > 20 then rebuild() end end
@@ -174,6 +182,7 @@ local function near(s, t, fnKey)
   return eBest
 end
 local function stationAt(s) return near(s, stations(), posKey) end
+stationNear = stationAt
 -- a ride: named by its stations, the first in order. (A ride of its own has no place in the lists)
 local function rideKey(n)
   local r = {}
