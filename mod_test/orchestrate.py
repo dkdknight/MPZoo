@@ -108,6 +108,7 @@ TESTS = {
     'sky2':      T(['sky2_test.py'], 'session', 5, False, what='hour, season and weather chosen by the host, then by the guest'),
     'leave2':    T(['leave2_test.py'], 'session', 8, False, what='the co-op left with a plant in hand, in the middle of the actions of another player'),
     'facility2': T(['facility_test.py', '12', '40'], 'session', 9, what='the list of the facilities read while buildings are placed: the games hold'),
+    'long2':     T(['long_test.py', '30'], 'session', 38, what='a long game: both players build without a pause, the zoos compared every few minutes'),
     'guests2':   T(['guests2_test.py'], 'session', 6, False, what='the window of the visitors: the same numbers and thoughts on both PCs'),
     'rides2':    T(['rides2_test.py'], 'session', 10, False, what='a train built by the host, then its settings changed by each player'),
     'rides3':    T(['rides3_test.py'], 'session', 15, False, what='the track of a ride built, cut, moved and removed by each player, without sending the zoo'),

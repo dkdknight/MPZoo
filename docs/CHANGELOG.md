@@ -25,6 +25,9 @@
   redraws its paths in the background, and the changes of the others were made at a moment of the frame when it may be reading them.
   They are now made at the same moment as the changes of the game's own tools. Found and compared on two PCs: the same series of changes
   stopped the game within a minute before.
+- **Fixed: the game could stop when another player placed a building while the list of the facilities was open.** The game reads that
+  list again and again, and stops on a building that is only a preview yet. The list now shows what it had just before
+  until the building is there (found and compared on two PCs).
 - **Fixed: leaving a co-op game at the very moment an action of another player was being applied** left the preview of that action
   open for ever: no building tool worked any more, and the game stopped when a blueprint was taken in hand (found with two PCs).
   With a plant or another object in hand, the game could even stop at once.
