@@ -28,8 +28,8 @@ def do(pc, s, sec=20):
         time.sleep(0.8); r = val(pc, 'tostring(MPZ.sTrack)')
         if r != 'running': return r
     return r
-def gate(pc, s, sType, dx=0, dz=0, sec=20):
-    lua(pc, "MPZ.tGateDo={s='%s',sType='%s',dx=%g,dz=%g} return dofile('%st_gate.lua')" % (s, sType, dx, dz, D), 4); t0 = time.time(); r = ''
+def gate(pc, s, sType, dx=0, dz=0, sec=20, gap=40):
+    lua(pc, "MPZ.tGateDo={s='%s',sType='%s',nGap=%d,dx=%g,dz=%g} return dofile('%st_gate.lua')" % (s, sType, gap, dx, dz, D), 4); t0 = time.time(); r = ''
     while time.time() - t0 < sec:
         time.sleep(0.8); r = val(pc, 'tostring(MPZ.sGate)')
         if r != 'running': return r
@@ -74,7 +74,7 @@ for pc in (1, 2):
     r = gate(3 - pc, 'N', 'Exit', 5, -3); check('the other player a way out', r.startswith('DONE'), r[:160]); u = same('... the same way out', u)
     r = gate(pc, 'M', 'Entrance', 5, 0); check('%s moves the way in' % who, r.startswith('DONE'), r[:160]); u = same('... moved in both games', u)
     r = gate(pc, 'D', 'Exit'); check('%s deletes the way out' % who, r.startswith('DONE'), r[:160]); u = same('... deleted in both games', u); st = u
-    r = gate(pc, 'T', 'Entrance', 5, 3); check('%s moves the way in with the tool, in two changes' % who, r.startswith('DONE'), r[:160]); u = same('... moved in both games', u); time.sleep(1.5)
+    r = gate(pc, 'T', 'Entrance', 5, 3, gap=40 if pc == 1 else 3); check('%s moves the way in with the tool, in two changes' % who, r.startswith('DONE'), r[:160]); u = same('... moved in both games', u); time.sleep(1.5)
     undo(pc, 'Undo'); u = same('... one undo takes both back', u); check('... as before it', u == st, u[:120])
     undo(pc, 'Redo'); u = same('... done again', u); st = u
     r = do(pc, "s='extend',n=4"); check('%s makes the station longer' % who, r.startswith('DONE'), r[:160]); u = same('... the same track', u); undo(pc, 'Undo'); u = same('... undone', u)

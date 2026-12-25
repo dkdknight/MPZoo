@@ -25,7 +25,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       done(wt)
       while api.undo.CanCommitPreview(pt) == nil do Y() end
       done(api.undo.CommitPreview(pt))
-      for _ = 1, 40 do Y() end
+      for _ = 1, T.nGap or 40 do Y() end   -- (how long the gate stays in hand)
       T.s = "N"
     end
     local st = R:GetRideStationEditToken(e)
@@ -42,25 +42,26 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       join = V:CreateMoveObjectPlatformGateJoin(clh, nG, i, T.s == "M")
       V:SetPlatformGateJoinRaycastToGround(join, true)
     end
+    -- (the place is given before the preview: moved from a task while it is shown, the game stopped now and then, see trackmsg.lua)
+    local tr = W.transform:CalculateWorldTransform(e)
+    local p = tr:GetPos()
+    local bFound = T.s == "D"
+    if join then
+      clh:BeginVolumeModificationsBlock()
+      join:SetPosition(Vector3:new(p:GetX() + (T.dx or 0), p:GetY(), p:GetZ() + (T.dz or 0)), {})
+      bFound = V:GetPlatformGateJoinSuccess(join)
+      if bFound then ed:UpdatePreviewTransform(tok, tr:ToLocal(join:GetTransform())) end
+      clh:EndVolumeModificationsBlock()
+    end
     local g, op = W.gameterrain, clh:GetTerrainEditOperation()
     g:SetTerrainEditOpCollisionFlags(op, true, false, false, true, true, g.CheckLakesMode_Off, false)
     g:SetTerrainEditOpGridRenderingEnabled(op, false)
     local wt, pt = api.undo.PreviewChangeList(clh:GetFullUndoChangeList())
     while wt == nil or pt == nil do Y() wt, pt = api.undo.PreviewChangeList(clh:GetFullUndoChangeList()) end
     done(wt)
-    local bFound = T.s == "D"
     if join then
-      local tr = W.transform:CalculateWorldTransform(e)
-      local p = tr:GetPos()
-      for _ = 1, 10 do
-        Y()
-        clh:BeginVolumeModificationsBlock()
-        join:SetPosition(Vector3:new(p:GetX() + (T.dx or 0), p:GetY(), p:GetZ() + (T.dz or 0)), {})
-        bFound = V:GetPlatformGateJoinSuccess(join)
-        if bFound then ed:UpdatePreviewTransform(tok, tr:ToLocal(join:GetTransform())) end
-        clh:EndVolumeModificationsBlock()
-      end
-      Y() clh:SetPerformTerrainModificationsModifyVolumes(true)
+      for _ = 1, 10 do Y() end
+      clh:BeginVolumeModificationsBlock() clh:SetPerformTerrainModificationsModifyVolumes(true) clh:EndVolumeModificationsBlock()
     end
     local b, n = api.undo.CanCommitPreview(pt), 0
     while b ~= true and n < 200 do Y() n = n + 1 b = api.undo.CanCommitPreview(pt) end
