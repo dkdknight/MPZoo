@@ -1,0 +1,80 @@
+"""Checks of guestsync.lua without the game: what the windows of the visitors read is what the host's game says, in the games of two guests.
+    python guests_test.py"""
+import os, lupa
+HERE = os.path.dirname(os.path.abspath(__file__)); SRC = open(os.path.join(HERE, 'dev', 'guestsync.lua'), encoding='utf8').read()
+class Game:
+    def __init__(s, peer, shift, people):
+        s.L = lupa.LuaRuntime(unpack_returned_tuples=True); g = s.g = s.L.globals(); g.PEER = peer; g.SH = shift; g.N = people
+        s.L.execute("""NOW, SENT, TASKS, BRAINS, FORMS, STOPS = 0, {}, {}, { [500 + SH] = "g-1", [501 + SH] = "g-2" }, { [70 + SH] = "1.00,2.00,3.00#1", [71 + SH] = "9.00,2.00,3.00#1" }, 0
+        local function date(n) return { DifferenceTo = function(_, o) return o.n - n end, n = n } end
+        local function thoughts(n, e) local r = {} for i = 1, math.min(n, 4) do r[i] = { nCount = N - i, sName = "[Name|" .. i .. "]", sUIString = "[Thought_" .. i .. ":reference=[A%B]m]" .. (e or ""), sSubject = "Entry", nQuality = i % 3, nCategory = 1, nHappinessChange = 0.25, referenceEntity = i == 1 and 70 + SH or i == 2 and 500 + SH or i == 3 and 999 or nil, oDate = date(NOW) } end return r end
+        G = { GetNumGuestsInsidePark = function() return N end, GetGuestAverageHappiness = function() return N / 1000 end,
+          GetGlobalAverageNeeds = function(_, t) t = t or {} t.nHappiness = N / 1000 t.nHunger = 0.5 return t end,
+          GetGuestBrainStats = function() return { nTotalGuests = N, tAdults = { nTotal = N * 1234567, nGuestCount = N }, tTeens = { nTotal = 0 } } end,
+          GetFavouriteSpeciesFromGuestThoughts = function(_, n) local r = {} for i = 1, math.min(n, 4) do r[i] = "Sp" .. (N + i) end return r end,
+          GetGlobalThoughtSummary = function(_, n, e, m) if e then return thoughts(n, "@" .. (FORMS[e] or BRAINS[e])), N, {} end return thoughts(n), N, { nPositivePercentage = N / 10, sTrendingSpecies = "Boar", nTrendingAnimalID = 501 + SH, nTrendingShopID = 71 + SH } end,
+          GetGlobalThoughtSummaryForEntities = function(_, n, t, m) local k = {} for _, e in ipairs(t) do k[#k + 1] = FORMS[e] or BRAINS[e] end table.sort(k) return thoughts(n, "@" .. table.concat(k, "&")), N end,
+          GetGlobalAverageNeedHistory = function() return { { nHunger = 0 / 0 }, { nHunger = N / 1000 } } end, GetGlobalThoughtsHistory = function() return { { nPositiveThoughtsPercentage = N / 10 } } end }
+        RAWG = {} for k, f in pairs(G) do RAWG[k] = f end
+        P = { GetParkVisitorSeasonStats = function() return N * 2, 0, N * 9, N * 3 end, GetTimeOfMonth = function() return date(NOW + 2) end }
+        api = { world = { GetWorldAPIs = function() return { guests = G, park = P, animalsDataHelpers = { GetAllAnimalEntities = function() local r = {} for e in pairs(BRAINS) do r[#r + 1] = e end return r end },
+            animals = { HasAnimalBrain = function(_, e) return BRAINS[e] ~= nil end, EntityIDToAnimalGUID = function(_, e) if not BRAINS[e] then error("THE GAME STOPS") end return BRAINS[e] end },
+            transform = { HasTransform = function(_, e) return FORMS[e] ~= nil end } } end },
+          time = { GetTotalTimeUnscaled = function() return NOW end }, task = { Spawn = function(f) return coroutine.create(f) end, YieldFrame = coroutine.yield } }
+        MPZ = { log = function() end, sCoopPeer = PEER, tTasks = TASKS, Coop = { H = {}, N = { send = function(s) SENT[#SENT + 1] = s end } },
+          SetSync = { Key = function(e) return FORMS[e] end, Find = function(k) for e, x in pairs(FORMS) do if x == k then return e end end end } }
+        function frames(n) for i = 1, n do NOW = NOW + 0.05 for _, t in ipairs(TASKS) do if coroutine.status(t) ~= "dead" then local ok, e = coroutine.resume(t) if not ok then error(e) end end end end end
+        function recv(s) local a = {} for p in (s .. "|"):gmatch("(.-)|") do a[#a + 1] = p end return MPZ.Coop.H[a[1]](a) end
+        function dump(v) if type(v) ~= "table" then if v ~= v then return "nan" end if type(v) == "number" then return string.format("%.6g", v) end return tostring(v) end if v.DifferenceTo then return "age" .. string.format("%.3g", v:DifferenceTo({ n = NOW + 2 })) end local ks, r = {}, {} for k in pairs(v) do ks[#ks + 1] = tostring(k) end table.sort(ks) for _, k in ipairs(ks) do local x = v[k] if x == nil then x = v[tonumber(k)] end r[#r + 1] = k .. "=" .. dump(x) end return "{" .. table.concat(r, " ") .. "}" end
+        -- all a window reads; entity ids as the names of what they are (the number 999 is nothing here)
+        function names(v) if type(v) ~= "table" then return v end for _, k in ipairs({ "referenceEntity", "nTrendingAnimalID", "nTrendingShopID" }) do if v[k] then v[k] = FORMS[v[k]] or BRAINS[v[k]] end end for _, x in pairs(v) do if type(x) == "table" and not x.DifferenceTo then names(x) end end return v end
+        function window() local r = {} local function add(...) for i = 1, select("#", ...) do r[#r + 1] = dump(names((select(i, ...)))) end end
+          add(G:GetNumGuestsInsidePark()) add(G:GetGuestAverageHappiness()) add(G:GetGlobalAverageNeeds({})) add(P:GetParkVisitorSeasonStats()) add(G:GetGuestBrainStats()) add(G:GetFavouriteSpeciesFromGuestThoughts(3))
+          add(G:GetGlobalThoughtSummary(10)) add(G:GetGlobalAverageNeedHistory()) add(G:GetGlobalThoughtsHistory()) return table.concat(r, " ") end
+        function shop() return dump(names((G:GetGlobalThoughtSummary(2, 71 + SH, 0.005)))) end
+        function habitat() return dump(names((G:GetGlobalThoughtSummaryForEntities(3, { 500 + SH, 70 + SH, 501 + SH }, 0.001)))) end""")
+        s.L.execute(SRC)
+    def take(s): t = s.g.SENT; r = [t[i] for i in range(1, len(t) + 1)]; s.L.execute('SENT = {}'); return r
+SIZE = []
+def net(h, gs, sec):
+    for _ in range(int(sec / 0.05)):
+        for x in [h] + gs: x.g.frames(1)
+        for m in h.take():
+            SIZE.append(len(m))
+            for x in gs: x.g.recv(m)
+        for x in gs:
+            for m in x.take():
+                r = h.g.recv(m)
+                if not r.startswith('OK'): x.g.recv(r)
+ok = n = 0
+def check(name, cond, info=''):
+    global ok, n; n += 1; ok += bool(cond); print(('PASS ' if cond else 'FAIL ') + name + ('' if cond else '   ' + str(info)[:900]))
+h, a, b = Game(None, 0, 300), Game('ip', 1000, 210), Game('ip', 5000, 480)
+check('before: each game shows its own visitors', len({x.g.window() for x in (h, a, b)}) == 3)
+net(h, [a, b], 1); w = [x.g.window() for x in (h, a, b)]
+check('the window of the visitors: the same for the host and both guests', w[0].replace('referenceEntity=999 ', '') == w[1] == w[2] or w[1] == w[2] and w[0] == w[1], '\n'.join(w))
+check('... with the animal and the shop of each game behind the thoughts', 'referenceEntity=1.00,2.00,3.00#1' in w[1] and 'referenceEntity=g-1' in w[1] and 'nTrendingAnimalID=g-2' in w[1] and 'nTrendingShopID=9.00' in w[1], w[1])
+h.g.N = 555; net(h, [a, b], 3); w = [x.g.window() for x in (h, a, b)]
+check('the numbers change at the host: they follow', w[1] == w[2] and w[1].startswith('555 0.555') , w)
+s0 = (a.g.shop(), a.g.habitat()); net(h, [a, b], 1); s1 = [(x.g.shop(), x.g.habitat()) for x in (h, a)]
+check('the thoughts about one shop: the own ones first, those of the host a moment later', s0[0] != s1[1][0] and s1[1][0] == s1[0][0], (s0[0], s1))
+check('the thoughts about a habitat and its animals: the same', s1[1][1].replace(' ', '') == s1[0][1].replace(' ', ''), s1)
+net(h, [a, b], 20); a.take(); a.g.frames(100); check('the window is closed: nothing is asked any more', a.take() == [], a.take())
+a.L.execute('for i = 1, 5 do local t = G:GetGlobalThoughtSummary(10) t[1].referenceEntity = "spoilt" t[1].sName = nil end'); check('what a window writes in what it read changes nothing', a.g.window() == b.g.window())
+L = a.L; L.execute('FORMS[1070] = nil'); check('a place sold here since: no pin, never an unknown object', 'referenceEntity=1.00' not in a.g.window() and a.g.window() != b.g.window())
+SIZE.clear(); net(h, [a, b], 40); check('nothing changes: next to nothing is sent', len(SIZE) <= 24 and max(SIZE) < 20000, (len(SIZE), max(SIZE)))
+bad = ['GUESTS', 'GUESTS|IN', 'GUESTS|IN|', 'GUESTS|IN|n', 'GUESTS|THO|{{{{{{{{{{', 'GUESTS|NEEDS|{s9:x', 'GUESTS|FAV|s999999999:x', 'GUESTS|TH|{zz}', 'GUESTS|XX|%zz', 'GUESTA|IN|?', 'GUESTS|BRAIN|{n?;b1}']
+r = []
+for m in bad:
+    try: r.append(a.g.recv(m))
+    except Exception as e: r.append('ERROR ' + str(e))
+check('bad messages are refused without harm', all(x == 'OK|GUESTS' for x in r) and a.g.window().startswith('555 0.555'), (r, a.g.window()))
+r = []
+for m in ['GUESTQ', 'GUESTQ|', 'GUESTQ|Q', 'GUESTQ|Q99,0;p1', 'GUESTQ|Q5,0;p7.00#1', 'GUESTQ|Q5,0;ag-9', 'GUESTQ|Q5,...;ag-1', 'GUESTQ|' + 'Q5,0;x|' * 50]:
+    try: r.append(h.g.recv(m))
+    except Exception as e: r.append('ERROR ' + str(e))
+check('bad questions as well, and never about an object that is not there', all(x == 'OK|GUESTS' for x in r), r)
+net(h, [a, b], 21); check('after them the window is right again', b.g.window() == w[2] or b.g.window().startswith('555 '), b.g.window())
+a.L.execute('MPZ.GuestSync.Uninstall()'); check('the co-op is left: the game reads its own visitors again', a.g.window().startswith('210 0.21') and a.L.eval('(function() for k, f in pairs(RAWG) do if G[k] ~= f then return false end end return true end)()'))
+check('no error kept', h.L.eval('MPZ.GuestSync.sErr') is None and b.L.eval('MPZ.GuestSync.sErr') is None, (h.L.eval('MPZ.GuestSync.sErr'), b.L.eval('MPZ.GuestSync.sErr')))
+print('%d / %d reussis' % (ok, n)); raise SystemExit(0 if ok == n else 1)

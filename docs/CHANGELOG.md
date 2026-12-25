@@ -1,10 +1,14 @@
 # Changelog
 
-## 0.5.8 - crashes when building while another player acts; hour, season and weather for everybody
+## 0.5.8 - crashes when building while another player acts; hour, season, weather and visitors for everybody
 
 - **New: the hour, the season and the weather chosen in the panel of the clock are the same for everybody.** The clock of the
   zoo was already shared, but the sun, the light and the look of the season follow what each player chooses in that panel,
   and each game kept its own (seen by hand). Any player can change them, and the panel of the others shows the choice.
+- **New: the window of the visitors shows the same thing to everybody**: how many, their satisfaction, energy, hunger, thirst,
+  toilets and education, what they spend, their thoughts and how many share them, the favourite species and the graphs, as
+  well as the thoughts shown for the entrance, a shop or a habitat. They are those of the host's game. The people seen
+  walking in the zoo are still each game's own.
 - **Fixed: the game stopped when a player took a blueprint or a building in hand while a long series of actions of another
   player was being applied** (seen by hand: the guest, during fifty undos of the host). Every action of another player takes
   the undo system of the game for a moment, up to a second on a slow PC. A tool that asked for its preview then was told
@@ -23,6 +27,8 @@
 - **Fixed: Ctrl+Z with nothing left to undo was still sent to the others**, whose game could then go one step further back.
   Ctrl+Z pressed in the middle of an action of another player is now done once everything received is applied, or
   given up after 5 seconds when too much is still waiting.
+- **Fixed: leaving a co-op game at the very moment an action of another player was being applied** left the preview of that action
+  open for ever: no building tool worked any more, and the game stopped when a blueprint was taken in hand (found with two PCs).
 - Fixed: leaving a co-op game with a building in hand, then closing the tool, could leave its preview open and block the
   building tools until the zoo was loaded again.
 
