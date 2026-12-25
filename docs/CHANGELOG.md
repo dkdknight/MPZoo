@@ -6,12 +6,16 @@
   toilets and education, what they spend, their thoughts and how many share them, the favourite species and the graphs, as
   well as the thoughts shown for the entrance, a shop, an exhibit or a habitat. They are those of the host's game. The people seen
   walking in the zoo are still each game's own.
+- **New: the finances and the sales of the shops are those of the host for everybody**: this season, the seasons before, the whole
+  history with its graph, and what each shop sold, earned and cost, in its window and in the list of the facilities. Not shared
+  yet: the figures of a donation box, and an objective about the profit, which a guest may see with other numbers.
 - **Fixed: leaving a co-op game at the very moment an action of another player was being applied** left the preview of that action
   open for ever: no building tool worked any more, and the game stopped when a blueprint was taken in hand (found with two PCs).
   With a plant or another object in hand, the game could even stop at once.
 - **Fixed: a player cut off for nothing, and the zoo sent again, after more than 45 seconds of actions waiting.** While a long row
   of actions was applied (what the others did during a load, or during a visit to the hub, on a slow PC), nothing was read
   from the others: they were taken for silent, and the connection was closed. Found with two PCs.
+  An action that would never end still closes the connection, after two minutes.
 - Fixed: an action of another player on a lake, or a terrain stamp, refused by this game could have its preview cancelled twice when the
   session ended just after, which stops the game. Found by reading the code; tried with a pretend undo system only.
 
