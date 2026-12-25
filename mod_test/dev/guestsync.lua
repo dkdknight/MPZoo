@@ -174,7 +174,7 @@ local tShops, tShopsAt = {}, -100
 local function isShop(e)
   if now() - tShopsAt > 5 then
     tShops, tShopsAt = {}, now()
-    for _, x in pairs(F:GetUIFacilityData() or {}) do local id = tonumber(x.nEntityID or x.entityID or x.id) if id then tShops[id] = true end end
+    for id in pairs(F:GetUIFacilityData() or {}) do tShops[id] = true end   -- (entity id -> what the list shows of it)
   end
   return tShops[e]
 end

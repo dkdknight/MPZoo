@@ -19,7 +19,7 @@ class Game:
         local function sum(n) return { nShops = n * 10.5, nParkEntranceTickets = n, nWages = -7, PerAnimal = { Boar = n } } end
         MON = { GetSummaryForPeriod = function(_, n) if n == 1 then return sum(N) end if n == 2 and not FIRST then return sum(N + 1) end end, GetLifetimeSummary = function() return sum(N * 100) end,
           GetSummaryForAllQuarters = function(_, t, a, b) for y = 1, 2 do t[y] = {} for q = 1, 4 do t[y][q] = sum(N + y * 10 + q) a[#a + 1] = y * 4 + q end end b.Boar = N return t end }
-        FAC = { GetAllExhibitEntityIDs = function() return { 72 + SH } end, GetUIFacilityData = function() return { { nEntityID = 71 + SH } } end,
+        FAC = { GetAllExhibitEntityIDs = function() return { 72 + SH } end, GetUIFacilityData = function() return { [71 + SH] = { nUsage = 0 } } end,
           GetSeasonTrivia = function(_, e) if e ~= 71 + SH then error("THE GAME STOPS") end return N, { nSales = N, nRevenue = N * 3 }, { nSales = 1, nRevenue = N }, { nSales = N * 9, nRevenue = N * 5 }, "opened here " .. SH end }
         RAWM, RAWF = {}, {} for k, f in pairs(MON) do RAWM[k] = f end for k, f in pairs(FAC) do RAWF[k] = f end
         function money() local a, b = {}, {} local t = MON:GetSummaryForAllQuarters({}, a, b) return dump(MON:GetSummaryForPeriod(1)) .. dump(MON:GetSummaryForPeriod(2)) .. dump(MON:GetLifetimeSummary()) .. dump(t) .. dump(a) .. dump(b) end
