@@ -381,8 +381,10 @@ function M.Move(a, x)
   local clh = x.newHier()
   local comp = clh:CreateCompositeObject({})
   x.move(clh, comp, track)
-  local vPos = x.applyMove(comp, tX, 1)   -- (the message holds the movement, not a place)
-  return (x.commit(clh, vPos) and "OK" or "REFUSED") .. "|RIDEMOVE"
+  local vPos, fnAgain = x.applyMove(comp, tX, 1)   -- (the message holds the movement, not a place)
+  -- (put there again for a few frames once shown, as the tool does: a ride that turns was "obstructed" by itself otherwise)
+  local function shown() for _ = 1, 20 do if fnAgain then fnAgain() end coroutine.yield() end return true end
+  return (x.commit(clh, vPos, shown) and "OK" or "REFUSED") .. "|RIDEMOVE"
 end
 -- RPRINT|ride|print: the same track here?
 function M.Same(a, x)

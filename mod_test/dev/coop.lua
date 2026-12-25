@@ -463,8 +463,9 @@ do
     local function R(v) return Vector3:new(S[1] * v[1] + U[1] * v[2] + F[1] * v[3], S[2] * v[1] + U[2] * v[2] + F[2] * v[3], S[3] * v[1] + U[3] * v[2] + F[3] * v[3]) end
     local p = R(b.p)
     local v = Vector3:new(p:GetX() + n(0), p:GetY() + n(1), p:GetZ() + n(2))
-    comp:SetTransform(TransformQ.FromOrPos(Quaternion.FromFU(R(b.F), R(b.U)), v), {})
-    return v
+    local q = TransformQ.FromOrPos(Quaternion.FromFU(R(b.F), R(b.U)), v)
+    comp:SetTransform(q, {})
+    return v, function() comp:SetTransform(q, {}) end
   end
   -- a movement read from a message: a forward and an up of length one, square to each other, and no scale
   HD.rigid = function(a, i, bScaled)
