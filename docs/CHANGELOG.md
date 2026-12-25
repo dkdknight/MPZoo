@@ -12,7 +12,12 @@
 - **New: the track of a transport ride is built together without the zoo being sent again**: a station placed, pieces added,
   changed and removed, the station made longer, the whole ride moved, turned or demolished, its ways in and out, the colours of
   the track and of the trains, with undo and redo. A track another player is editing closes the track editor of this one first.
-- **New: the corners of a path rounded, and the path paint brush**, are sent as they are; the zoo was sent again each time.
+- **New: the corners of a path rounded, the path paint brush, and holes cut in a path**, are sent as they are; the zoo was sent
+  again each time.
+- **New: a transport ride moved in the same selection as plants, scenery or pieces of path** is moved with them in the other
+  games, in one step for undo; the zoo was sent again.
+- With three players or more, a selection of paths and scenery moved by a guest could move other parts in the game of another
+  guest.
 - **Transport rides**: the tests of a ride started by one player start for everybody, and its name is shared (neither was sent). Its
   number of trains and their speed no longer send the whole zoo again. Its opening, its ticket price and the loading rules and names
   of its stations now find the ride by its first station.
