@@ -1661,7 +1661,6 @@ local function release()
 end
 -- the safety net: a change this file cannot describe to the others ends with the whole zoo being shared (link.lua)
 HD.uncovered = function(sWhy) return uncovered(sWhy) end
-MPZ.Coop.Uncovered = HD.uncovered
 -- The roofs of the habitats: the change list does not say what is asked for which habitat, so what the tool asks it is noted. Not one
 -- message told of a roof before (25/12/2026): it was in one game only. Noted for the last few change lists only, forgotten once told
 -- and with the zoo: a change list of a zoo that is gone must not be kept (link.lua, DropWorld).
@@ -2307,7 +2306,7 @@ local NP = setmetatable({ send = function(s)
   end
   return N.send(s)
 end }, { __index = N })
-MPZ.Coop = { H = H, N = NP, tPeerId = tPeerId, tPeerIdOf = tPeerIdOf, IdsOf = idsOf, TheirId = theirId, Mapped = tMapped, Commit = commit, Out = out, Pid = pid, tStats = tStats, nBase = nBase }
+MPZ.Coop = { H = H, N = NP, tPeerId = tPeerId, tPeerIdOf = tPeerIdOf, IdsOf = idsOf, TheirId = theirId, Mapped = tMapped, Commit = commit, Out = out, Pid = pid, tStats = tStats, nBase = nBase, Uncovered = HD.uncovered }
 MPZ.tTasks = MPZ.tTasks or {}
 -- a name the game's list of parts does not have must never reach the game: it crashed it (22/12/2026)
 local tPartName = {}
@@ -3768,7 +3767,7 @@ local function applyBarrier(a, bLocal)
     for _, t in ipairs((decList(a[2]))) do
       local id = t.nEntityID t.nEntityID = nil
       HD.fenceKind(t.sBoundaryType)
-      local o = hb:CreateNewControlPost() o:FillData(t) bcl:AddControlPost(o)
+      HD.colours(t) local o = hb:CreateNewControlPost() o:FillData(t) bcl:AddControlPost(o)
       tNew[#tNew + 1] = { id = id, o = o }
     end
   end
@@ -3785,7 +3784,7 @@ local function applyBarrier(a, bLocal)
     HD.fenceKind(t.sBoundaryType)
     if t.nEntityID then tChg[t.nEntityID] = o end
     t.nEntityID = nil
-    local n = hb:CreateNewControlPost() n:FillData(t) bcl:ChangeControlPost(o, n)
+    HD.colours(t) local n = hb:CreateNewControlPost() n:FillData(t) bcl:ChangeControlPost(o, n)
   end)
   local function post(id, v) for _, p in ipairs(tNew) do if p.id == id then return p.o end end return tChg[id] or existing(id, v) end
   local tGone = {}
@@ -3871,11 +3870,12 @@ H.BARRIER = function(a) return applyBarrier(a, false) end
 MPZ.Coop.LocalBarrier = function(sMsg, fnEdit)
   local a = { fnEdit = fnEdit } for part in (sMsg .. "|"):gmatch("(.-)|") do a[#a + 1] = part end
   local co = coroutine.create(function() return applyBarrier(a, true) end)
-  MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+  -- (at the moment of the game's own tools: from a task, a fence changed that way left the game waiting for ever, 25/12/2026)
+  HD.atTools(function()
     while true do
       local ok, r = coroutine.resume(co)
       if coroutine.status(co) == "dead" then L("local barrier -> " .. tostring(ok) .. " " .. tostring(r)) break end
-      if api.task.YieldFrame() or bStop then break end
+      if coroutine.yield() or bStop then break end
     end
   end)
 end

@@ -86,6 +86,30 @@ G.DelAll = function(n)
   MPZ.Coop.LocalBarrier("BARRIER||||", function(bcl) hb:DeleteMultiSelection(t, edit(bcl, g.d.vPos, g.d.vDir)) end)
   return "asked"
 end
+-- a whole habitat selected (fence, gate, pillars), then changed as the tool does: "Move" (x, z), "Type" (the kind), "Smooth" (0 or 1)
+G.Multi = function(n, sWhat, x, z)
+  local nID, _, g = G.Hab(n)
+  local V = require("Vector3")
+  local t = hb:GetBoundaryObjectsForHabitat(nID)
+  t.tRoofs = t.tRoofs or {}
+  G.last = { v = g.d.vPos, dir = g.d.vDir, sKind = g.d.sPropName }
+  MPZ.sLastBarrierMsg = nil
+  MPZ.Coop.LocalBarrier("BARRIER||||", function(bcl)
+    local e = edit(bcl, g.d.vPos, g.d.vDir)
+    if sWhat == "Move" then hb:MultiSelectMove(t, V:new(x, 0, z), e)
+    elseif sWhat == "Type" then hb:MultiSelectChangeType(t, x, e)
+    elseif sWhat == "Colour" then hb:MultiSelectChangeFlexiColourValue(t, e, x, V:new(1, 0.2, 0.1))
+    else hb:MultiSelectChangeSmoothness(t, e, x) end
+    local r = {}
+    for _, q in ipairs({ "GetAddedPanels", "GetRemovedPanels", "GetChangedPanels", "GetAddedControlPosts", "GetRemovedControlPosts", "GetChangedNewControlPosts", "GetAddedAttachableProps", "GetRemovedAttachableProps", "GetChangedNewRoofPillars" }) do
+      local k = 0
+      for _ in pairs(bcl[q](bcl) or {}) do k = k + 1 end
+      r[#r + 1] = q:sub(4) .. "=" .. k
+    end
+    G.r = table.concat(r, " ")
+  end)
+  return "asked"
+end
 local function dump(v, d) if type(v) ~= "table" then return tostring(v) end if d <= 0 then return "{}" end local r = {} for k, x in pairs(v) do r[#r + 1] = tostring(k) .. "=" .. dump(x, d - 1) if #r > 12 then break end end return "{" .. table.concat(r, ",") .. "}" end
 G.Types = function() return " // sag " .. dump(table.pack(hb:GetRoofSagRange()), 2) end
 -- the n-th habitat with a gate, on land
@@ -120,10 +144,17 @@ G.DelPillar = function() local p = pillar() if not p then return "no pillar" end
 local function nth(n, sList) local _, _, g = G.Hab(n) local q = {} for o in pairs(g.t[sList]) do local d = o:GetAllData() q[#q + 1] = { o = o, d = d, k = p3(d.vPos or d.vBasePosStart) } end table.sort(q, function(a, b) return a.k < b.k end) return q end
 -- the shape of that habitat: heights and places of its panels and posts, and how many of each kind
 G.High = function(n)
-  local a, b, tK, r = 0, 0, {}, {}
+  local a, b, tK, r, nS, sC = 0, 0, {}, {}, 0, {}
+  local function col(d) for k, v in pairs(d.tFlexiColours or {}) do local q = tostring(k) .. (type(v) == "table" and "{}" or type(v) == "userdata" and "u" or string.format("%.6s", tostring(v)):gsub("[(]", "")) sC[q] = (sC[q] or 0) + 1 end end
   for _, x in ipairs(nth(n, "tPanels")) do local d = x.d a = a + d.nWorldHeightStart + d.nWorldHeightEnd b = b + d.vBasePosStart:GetX() + d.vBasePosEnd:GetX() tK[d.sBoundaryType] = (tK[d.sBoundaryType] or 0) + 1 end
   for _, x in ipairs(nth(n, "tControlPosts")) do a = a + x.d.nWorldHeight b = b + x.d.vPos:GetX() end
+  for _, x in ipairs(nth(n, "tPanels")) do nS = nS + (x.d.nSmoothness or 0) col(x.d) end
+  for _, x in ipairs(nth(n, "tControlPosts")) do col(x.d) end
   for k, c in pairs(tK) do r[#r + 1] = k .. c end table.sort(r)
+  local q = {}
+  for k, c in pairs(sC) do q[#q + 1] = k .. "x" .. c end
+  table.sort(q)
+  r[#r + 1] = "smooth" .. string.format("%.1f", nS) .. " colours[" .. table.concat(q, " ") .. "]"
   return string.format("%.1f/%.1f/", a, b) .. table.concat(r, "+")
 end
 G.Kind = function(n, i, sType) local x = nth(n, "tPanels")[i] return go(function(bcl) local d = x.o:GetAllData() d.sBoundaryType = sType local q = hb:CreateNewPanel() q:FillData(d) bcl:ChangePanel(x.o, q) end) end
