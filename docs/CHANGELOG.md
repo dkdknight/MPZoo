@@ -21,6 +21,9 @@
 - **Transport rides**: the tests of a ride started by one player start for everybody, and its name is shared (neither was sent). Its
   number of trains and their speed no longer send the whole zoo again. Its opening, its ticket price and the loading rules and names
   of its stations now find the ride by its first station.
+- **Fixed: a building or a wall placed by another player was lost when the zoo was saved and loaded again.** The game keeps what
+  stands on a grid in groups and does not save it otherwise; the group was not sent. It was there on the screen of everybody
+  until the zoo was loaded, by a player who joined for example. Present in all the versions until 0.5.8. What was already lost does not come back.
 - **Fixed: the game could stop while drawing, now and then, when another player changed a path or a station.** The game
   redraws its paths in the background, and the changes of the others were made at a moment of the frame when it may be reading them.
   They are now made at the same moment as the changes of the game's own tools. Found and compared on two PCs: the same series of changes

@@ -16,5 +16,8 @@ head = 'CHUNKS|1,2,3;4,5,6|0|' + '|'.join('0' * 10) + '|0'
 assert head.count('|') == 13
 r = go(head + '|' + items, 'OK|PARTS|900:77'); check('with pieces of path: the same', r == [(head + '|' + want, 1)], r)
 r = go(head, 'OK|CHUNKS|2'); check('pieces of path alone: as they came', r == [(head, 1)], r)
+g = 'PLACE|900|Wall|1|2|3|0|0|1|0|1|0|1|T0G12:55'
+r = go(g, 'OK|PLACE|900|77'); check('a wall of a group: the part that names the group has the number of each guest', r == [(g.replace('900', '77').replace(':55', ':\x0355\x04'), 1)], r)
+r = go('PARTS|' + g.replace('|', '\x1d'), 'OK|PARTS|900:77'); check('... in a selection as well', r == [('PARTS|' + g.replace('900', '77').replace(':55', ':\x0355\x04').replace('|', '\x1d'), 1)], r)
 r = go(head + '|' + items, 'REFUSED|CHUNKS|x'); check('refused here: nothing goes on', r == [], r)
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)
