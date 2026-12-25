@@ -6,6 +6,12 @@ ok = n = 0
 def check(name, cond, info=''):
     global ok, n; n += 1; ok += bool(cond); print('%s %-66s %s' % ('PASS' if cond else 'FAIL', name, info), flush=True)
     if not cond and not (alive(1) and alive(2)): print('     a game stopped: PC1 %s, PC2 %s' % (alive(1), alive(2))); print('%d / %d reussis' % (ok, n)); sys.exit(1)
+    if not cond: settled()
+def settled():   # (what failed has the zoo sent again: nothing is built before both games are back in it. A game that was still loading stopped)
+    time.sleep(3); t0, k = time.time(), 0
+    while time.time() - t0 < 150 and k < 3:
+        k = k + 1 if all('session=true' in str(val(p, 'MPZ.Link.State()')) for p in (1, 2)) else 0
+        time.sleep(1.5)
 def both(c, t=5): return val(1, c, t), val(2, c, t)
 PRINT = "(function() local r={} for _,n in pairs(api.world.GetWorldAPIs().rides:GetAllRides() or {}) do local h=api.track.GetTrackHolder(n) r[#r+1]=tostring(MPZ.SetSync.RideKey(n))..' '..api.track.GetRideType(h)..' '..MPZ.TrackMsg.Print(h)..' free='..#(api.track.GetFreeEnds(h) or {}) for _,e in pairs(api.world.GetWorldAPIs().rides:GetStationsForRide(n) or {}) do r[#r]=r[#r]..' ['..MPZ.TrackMsg.Gates(e)..']' end end table.sort(r) return #r..': '..table.concat(r,' / ') end)()"
 def same(name, old, sec=14, bEditor=None):   # (bEditor: that game shows the next piece already; what counts is said by the prints the games send each other)

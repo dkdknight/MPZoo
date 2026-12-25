@@ -1907,6 +1907,10 @@ local function commit(clh, vPos, fnShown, bSame)   -- (bSame: no step for undo, 
   local b, nWait = api.undo.CanCommitPreview(pt), 0
   while b == nil and nWait < 300 do coroutine.yield() nWait = nWait + 1 b = api.undo.CanCommitPreview(pt) end
   if not b or not bGo then
+    if bGo then
+      local okR, r = pcall(function() local t = {} for k, v in pairs(tUndoPrev.GetCommitFailReasons(pt) or {}) do if v then t[#t + 1] = tostring(k) end end table.sort(t) return table.concat(t, ",") end)
+      L("this game refuses it: can=" .. tostring(b) .. " " .. tostring(r):sub(1, 160))
+    end
     wt = api.undo.CancelPreview(pt)
     wait(function() return api.undo.IsOperationComplete(wt) end)
     return false
