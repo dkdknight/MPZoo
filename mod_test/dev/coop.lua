@@ -3321,19 +3321,67 @@ MPZ.Coop.LocalBarrier = function(sMsg)
   end)
 end
 -- test helper: applies a message here only, as if the peer had sent it (never call a handler straight from the console: it yields)
+-- Done at the moment of the frame when the game runs its own editing tools, not from a task. The game rebuilds what it draws of
+-- the paths in other threads, and its tools change them at a moment when those are not reading: a change made from a task
+-- stopped the game now and then while drawing (five reports with the same trace, 25/12/2026: ways in and out of a station, a
+-- path painted with a railing). The tools are run by an object of the zoo (ModeHelper:Advance of the edit mode): what is given
+-- here goes on just after them. When that object is not run (no zoo yet, or a game that changed), the task does it, as before.
+HD.tAt, HD.nToolBeat = {}, nil
+HD.toolStep = function(o)
+  if o.nLast == MPZ.nTicks or coroutine.status(o.co) ~= "suspended" then return end
+  o.nLast = MPZ.nTicks
+  local ok, err = coroutine.resume(o.co)
+  if not ok then L("a task of the session ended: " .. tostring(err)) end
+end
+HD.toolBeat = function()
+  HD.nToolBeat = MPZ.nTicks
+  for i = #HD.tAt, 1, -1 do
+    local o = HD.tAt[i]
+    if o and coroutine.status(o.co) == "dead" then table.remove(HD.tAt, i) end
+  end
+  for _, o in ipairs({ table.unpack(HD.tAt) }) do HD.toolStep(o) end
+end
+HD.hookTools = function()
+  local BE = require("Editors.Shared.BaseEditMode")
+  local h = api.world.GetWorldAPIs().ModeHelperComponent:GetModeHelper(BE.GetModeHelperEntity())
+  if type(h) ~= "table" or type(h.Advance) ~= "function" then L("the editing tools of the game are not found: the changes of the others are made from a task") return end
+  local prev, own = h.Advance, rawget(h, "Advance")
+  local fn = function(self, ...)
+    prev(self, ...)
+    if not bStop and not MPZ.bTaskPhase then pcall(HD.toolBeat) end   -- (bTaskPhase: tests, to compare)
+  end
+  rawset(h, "Advance", fn)
+  HD.unhookTools = function() if rawget(h, "Advance") == fn then rawset(h, "Advance", own) end end
+end
+-- fn yields with coroutine.yield() once a frame; it gets true when the zoo is being left
+HD.atTools = function(fn)
+  local o = { co = coroutine.create(fn) }
+  HD.tAt[#HD.tAt + 1] = o
+  MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+    while coroutine.status(o.co) ~= "dead" do
+      if bStop or not HD.nToolBeat or MPZ.nTicks - HD.nToolBeat > 3 then HD.toolStep(o) end
+      if api.task.YieldFrame() then
+        if coroutine.status(o.co) == "suspended" then coroutine.resume(o.co, true) end
+        return
+      end
+    end
+  end)
+end
+MPZ.Coop.AtTools = HD.atTools
+do local ok, err = pcall(HD.hookTools) if not ok then L("editing tools: " .. tostring(err)) end end
 MPZ.Coop.Local = function(sMsg)
   local a = {} for part in (sMsg .. "|"):gmatch("(.-)|") do a[#a + 1] = part end
   local h = H[a[1]]
   if not h then return "unknown " .. tostring(a[1]) end
   local co = coroutine.create(function() local ok, r = pcall(h, a) release() if not ok then error(r, 0) end return r end)
-  MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+  HD.atTools(function()
     while true do
       local bPrev = bRemote
       bRemote = true
       local ok, r = coroutine.resume(co)
       bRemote = bPrev
       if coroutine.status(co) == "dead" then L("local -> " .. tostring(ok) .. " " .. tostring(r)) break end
-      if api.task.YieldFrame() or bStop then break end
+      if coroutine.yield() or bStop then break end
     end
   end)
   return "queued"
@@ -3445,7 +3493,7 @@ local function forward(a, res, nFromK)
     out(sRest(1), nFromK)
   end
 end
-MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+HD.atTools(function()
   local co, coFrom, coA
   local bAsked = false
   local sAnim, kAnim   -- the newest animal positions that arrived: the older ones are out of date
@@ -3595,7 +3643,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       if not co and not bGot and not bHoldNow and not HD.tBat and not sHeld then HD.undoNow() end   -- (nothing waits any more)
       if co or not bGot or bStop or MPZ.bCoopStop or MPZ.nPumpGen ~= nPumpGen then break end
     end
-    if api.task.YieldFrame() then break end
+    if coroutine.yield() then break end
   end
   -- (a message about the link itself, read but not looked at yet, is not lost with the session)
   if sHeld and bLink and MPZ.Link.sRole and tLinkCmd[sHeld:match("^[^|]*")] then pcall(MPZ.Link.OnFrame, sHeld, kHeld) end
@@ -3606,6 +3654,7 @@ MPZ.Coop.Uninstall = function()
   if HD.tHeld then pcall(HD.held) end
   if HD.fnBack then pcall(HD.fnBack) end   -- (the style lent to the path tool for the change of another player)
   bStop = true
+  if HD.unhookTools then pcall(HD.unhookTools) end
   -- (for the session that follows, or for link.lua before a load: the open tool's preview, by both its names)
   if tLoc and tLoc.bLost and tLoc.ptReal and (not tLoc.wtPrev or tUndoPrev.IsOperationComplete(tLoc.wtPrev)) then   -- (its tool is closed: nobody else will)
     HD.cancel(tLoc.ptReal)
