@@ -11,10 +11,11 @@ X, Z = (float(a[1]), float(a[2])) if len(a) > 2 else (-420.0, -250.0)
 W = "local W=api.world.GetWorldAPIs() local R=W.rides local P=MPZ.SetSync.PeekKey "
 def fn(body): return "(function() %s %s end)()" % (W, body)
 # every ride by the place of its stations: open or not, ticket, the rules and the name of each station
-STATE = fn("""local r={} for _,n in pairs(R:GetAllRides() or {}) do local s={} for _,e in pairs(R:GetStationsForRide(n) or {}) do
+STATE = fn("""local function COL(h) local q={} for _,f in ipairs({'GetMaterialFlexiColourForTrack','GetMaterialFlexiColourForCarsOnTrack'}) do for k,t in pairs(api.track[f](h) or {}) do local v=t[1] and not t[1].bIsPattern and t[1].vColour if v then q[#q+1]=k..string.format('%.2f/%.2f',v:GetX(),v:GetY()) end end end table.sort(q) return table.concat(q,',') end
+ local r={} for _,n in pairs(R:GetAllRides() or {}) do local s={} for _,e in pairs(R:GetStationsForRide(n) or {}) do
  local p=W.transform:CalculateWorldPosition(e) local l=R:GetStationLoadRules(e) or {} local k={} for x,v in pairs(l) do k[#k+1]=x..'='..(type(v)=='number' and string.format('%.3g',v) or tostring(v)) end table.sort(k)
  s[#s+1]=string.format('%.1f,%.1f',p:GetX(),p:GetZ())..'<'..tostring(api.ui2.GetEntityName(e))..'>('..table.concat(k,',')..')' end table.sort(s)
- local h=api.track.GetTrackHolder(n) r[#r+1]=tostring(api.ui2.GetEntityName(n))..' trains='..tostring(W.track:GetNumTrains(h))..' speed='..string.format('%.3g',(W.track:GetPoweredTrainsSpeed_Current_Min_Max(h)) or 0)..' ticket='..tostring(R:GetTicketPrice(n))..' open='..(R:IsOpen(n) and 'open' or R:IsTesting(n) and 'testing' or 'closed')..' '..table.concat(s,' ') end table.sort(r) return #r..' '..table.concat(r,' // ')""".replace('\n', ' '))
+ local h=api.track.GetTrackHolder(n) r[#r+1]=tostring(api.ui2.GetEntityName(n))..' trains='..tostring(W.track:GetNumTrains(h))..' speed='..string.format('%.3g',(W.track:GetPoweredTrainsSpeed_Current_Min_Max(h)) or 0)..' colours='..COL(h)..' ticket='..tostring(R:GetTicketPrice(n))..' open='..(R:IsOpen(n) and 'open' or R:IsTesting(n) and 'testing' or 'closed')..' '..table.concat(s,' ') end table.sort(r) return #r..' '..table.concat(r,' // ')""".replace('\n', ' '))
 def same(what, was=None, sec=12):
     t = time.time()
     while True:
@@ -48,6 +49,8 @@ if int(u.split()[0]) > 0 if u.split()[0].isdigit() else False:
                            ('loading rules', "local l=R:GetStationLoadRules(e) l.maxWait=(l.maxWait or 30)+%d l.maxWaitEnabled=true R:SetStationLoadRules(e,l)" % (pc * 5)),
                            ('name of a station', "W.ridestation:SetStationName(W.ridestation:GetRideStationEditToken(e),'Gare %d')" % pc),
                            ('name of the ride', "api.track.SetRideName(api.track.GetTrackHolder(n),'Petit train %d')" % pc),
+                           ('colour of the track', CHANGE % ("local V=require('Vector3') for k in pairs(api.track.GetMaterialFlexiColourForTrack(o)) do api.track.SetMaterialFlexiColourForTrack(h,o,k,V:new(0.%d,0.2,0.1)) break end" % (pc + 6))),
+                           ('colour of the trains', CHANGE % ("local V=require('Vector3') for k,t in pairs(api.track.GetMaterialFlexiColourForCarsOnTrack(o)) do if not t[1].bIsPattern then api.track.SetMaterialFlexiColourForCarsOnTrack(h,o,k,false,V:new(0.%d,0.3,0.1)) break end end" % (pc + 4))),
                            ('speed', CHANGE % "local c,lo,hi=W.track:GetPoweredTrainsSpeed_Current_Min_Max(o) W.track:SetPoweredTrainsSpeed(h,o,c>(lo+hi)/2 and lo or hi)"),
                            ('number of trains', CHANGE % "local lo,hi=W.track:GetMinMaxTrains(o) local c=W.track:GetNumTrains(o) W.track:SetNumTrains(h,o,c<hi and c+1 or lo)"),
                            ('tests started', "if not R:CanBeTested(n) then return 'skip' end R:TestRide(n)"), ('ride closed', "R:CloseRide(n)")):

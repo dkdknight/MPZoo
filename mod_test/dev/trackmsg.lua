@@ -5,6 +5,7 @@
 --   TRACK|ride|op^op...      op = A~tunnel~pieces   D~pieces   R~tunnel~old pieces~new pieces
 --   RIDE|type|movement|pieces      RIDEDEL|ride      RIDEMOVE|ride|movement
 --   GATE|N, M or D|station|Entrance or Exit|part|place      the way in or out of a station: new, moved, deleted
+--   RIDECOL|ride|T, C0, C1 or S|which colour|red,green,blue|pieces      the track, the trains (C1: a pattern's), some pieces of the track
 --   RPRINT|ride|what the whole track looks like once done (the other games compare, and ask for the zoo when theirs is not the same)
 local Vector3, TransformQ = require("Vector3"), require("TransformQ")
 local K = api.track
@@ -34,6 +35,22 @@ function M.One(sel, i)
   assert(one:GetLength() == 1 and one:GetSection(1) == sel:GetSection(i), "a piece of a selection not found")
   return one
 end
+local function rgb(v) return f9(v:GetX()) .. "," .. f9(v:GetY()) .. "," .. f9(v:GetZ()) end
+local function vrgb(s)
+  local a, b, c = tostring(s):match("^([^,]+),([^,]+),([^,]+)$")
+  a, b, c = tonumber(a), tonumber(b), tonumber(c)
+  if a and b and c and a >= 0 and a <= 1 and b >= 0 and b <= 1 and c >= 0 and c <= 1 then return Vector3:new(a, b, c) end
+end
+-- the colours of a piece: tag=red,green,blue:...
+local function colours(one)
+  local r = {}
+  for sTag, t in pairs(K.GetSelectionMaterialCustomisationData(one) or {}) do
+    local u = type(t) == "table" and t[1]
+    if clean(sTag) and u and not u.bIsPattern and u.vColour then r[#r + 1] = sTag .. "=" .. rgb(u.vColour) end
+  end
+  table.sort(r)
+  return table.concat(r, ":")
+end
 function M.Piece(sel, i)
   local track, one, r = sel:GetTrack(), M.One(sel, i), {}
   local x = one:GetSection(1)
@@ -42,7 +59,7 @@ function M.Piece(sel, i)
   for k, v in pairs(K.GetTrackParams(x)) do r[#r + 1] = tostring(k) .. "=" .. f9(v) end
   table.sort(r)
   local a, b = M.Ends(one)
-  return (K.IsStationElement(track, s) and "T" or K.IsFlexibleElement(track, s) and "F" or "S") .. "!" .. s .. "!" .. ends(a) .. "!" .. ends(b) .. "!" .. table.concat(r, ",")
+  return (K.IsStationElement(track, s) and "T" or K.IsFlexibleElement(track, s) and "F" or "S") .. "!" .. s .. "!" .. ends(a) .. "!" .. ends(b) .. "!" .. table.concat(r, ",") .. "!" .. colours(one)
 end
 function M.Pieces(sel)
   local t, n = {}, sel:GetLength()
@@ -85,7 +102,7 @@ end
 -- (bNew: the ride is not in the world yet. Asking what an element is stops the game then, 25/12/2026: only the station a ride begins
 -- with is taken, known by its name.)
 function M.Make(track, sType, s, tRes, bNew)
-  local sKind, el, a, b, sP = s:match("^(%a)!([^!]*)!([^!]*)!([^!]*)!([^!]*)$")
+  local sKind, el, a, b, sP, sC = s:match("^(%a)!([^!]*)!([^!]*)!([^!]*)!([^!]*)!([^!]*)$")
   local tP = clean(el) and known(sType, el)
   if not tP then return nil, "element " .. tostring(el) end
   if bNew then if sKind ~= "T" or el ~= tRes.sStationElementName and not el:find("^station") then return nil, "not a station" end
@@ -99,16 +116,23 @@ function M.Make(track, sType, s, tRes, bNew)
     if not k or not v or v ~= v or math.abs(v) > 1e6 then return nil, "parameter" end
     if tP[k] then t[k] = v end
   end
-  if sKind == "F" then return K.CreateSelection(track, p, q, el, t, tRes.tFlexiColourData, false) end
+  local tCol = {}   -- (the colours this ride has, by their names here)
+  for k, v in pairs(tRes.tFlexiColourData or {}) do tCol[k] = v end
+  for sTag, sV in sC:gmatch("([^:=]+)=([^:]*)") do
+    local v = vrgb(sV)
+    if not v then return nil, "colour" end
+    if tCol[sTag] then tCol[sTag] = v end
+  end
+  if sKind == "F" then return K.CreateSelection(track, p, q, el, t, tCol, false) end
   if sKind == "T" then
     return K.CreateStation(track, p, q, el, { nPlatformHeight = tRes.nPlatformHeight, nHeightAbovePlatform = tRes.nHeightAbovePlatform, nTrackGapWidth = tRes.nTrackGapWidth,
-      nTrackBlockWidth = tRes.nTrackBlockWidth, nPlatformBlockWidth = tRes.nPlatformBlockWidth }, t, tRes.tFlexiColourData)
+      nTrackBlockWidth = tRes.nTrackBlockWidth, nPlatformBlockWidth = tRes.nPlatformBlockWidth }, t, tCol)
   end
   local pOut = p:Reversed()
   local tr = K.GetElementTransformToMatchPoint(track, el, 1, pOut, t)
   local tJ = K.GetElementJoinPointsForTransform(track, el, tr, t)
   tJ[1], tJ[2] = pOut, q
-  return K.CreateSpecial(track, tJ, el, tr, t, tRes.tFlexiColourData, 1)
+  return K.CreateSpecial(track, tJ, el, tr, t, tCol, 1)
 end
 -- the pieces of a message, one selection each
 local function makeAll(track, sType, sPieces, tRes, bNew)
@@ -186,10 +210,14 @@ function M.Hook(tHier, fnRemote, fnXform, fnOwner)
     assert(clean(t.sType), "type")
   end)
   put("MoveTrack", function(t, comp, track) of(t, track, "RIDEMOVE") t.comp = comp end)
-  -- (colours of the track or of the trains: not described yet)
-  for _, k in ipairs({ "SetMaterialFlexiColourForTrack", "SetMaterialFlexiColourForCarsOnTrack", "SetPatternTextureForCarsOnTrack", "SetSelectionMaterialColourForSemanticTag" }) do
-    put(k, function() error("a colour") end)
+  local function colour(t, sOn, sTag, v, sPieces)
+    assert(clean(sTag) and #t.ops == 0, "colour")
+    t.ops[1] = { sOn .. "|" .. sTag .. "|" .. rgb(v) .. "|" .. (sPieces or "") }
   end
+  put("SetMaterialFlexiColourForTrack", function(t, track, sTag, v) of(t, track, "RIDECOL") colour(t, "T", sTag, v) end)
+  put("SetMaterialFlexiColourForCarsOnTrack", function(t, track, sTag, bPattern, v) of(t, track, "RIDECOL") colour(t, bPattern and "C1" or "C0", sTag, v) end)
+  put("SetSelectionMaterialColourForSemanticTag", function(t, sel, sTag, v) of(t, sel:GetTrack(), "RIDECOL") colour(t, "S", sTag, v, M.Pieces(sel)) end)
+  put("SetPatternTextureForCarsOnTrack", function() error("a pattern") end)   -- (not described: the zoo goes)
   -- The way in and the way out of a station (EntranceExitPlacementMode): the tool gives a point, the game finds the place on the
   -- platform nearest to it. What it found is what is told.
   local S, V = W.ridestation, W.volumes
@@ -248,6 +276,7 @@ function M.Text(t, rec)
     local r = {}
     for i, op in ipairs(t.ops) do r[i] = op[1] .. (op[2] and M.Pieces(op[2]) or "") end
     return "TRACK|" .. t.sKey .. "|" .. table.concat(r, "^")
+  elseif t.sKind == "RIDECOL" then return "RIDECOL|" .. t.sKey .. "|" .. t.ops[1][1]
   elseif t.sKind == "RIDEDEL" then return "RIDEDEL|" .. t.sKey
   elseif t.sKind == "RIDEMOVE" then return "RIDEMOVE|" .. t.sKey .. "|" .. M.fnXform(t.comp):gsub("|", ",")
   elseif t.sKind == "RIDE" then return "RIDE|" .. t.sType .. "|" .. t.sAt:gsub("|", ",") .. "|" .. M.Pieces(K.CreateSelectionOfWholeTrack(t.track)) end
@@ -338,6 +367,21 @@ function M.Same(a, x)
   local track = e and K.GetTrackHolder(e)
   if not track then return "REFUSED|RPRINT|no such ride" end
   return (M.Print(track) == tostring(a[3]) and "OK|RPRINT" or "REFUSED|RPRINT|the track is not the same here")
+end
+function M.Colour(a, x)
+  local e = MPZ.SetSync.RideAt(tostring(a[2]))
+  local track = e and K.GetTrackHolder(e)
+  if not track then return "REFUSED|RIDECOL|no such ride" end
+  local sOn, sTag, v = tostring(a[3]), tostring(a[4]), vrgb(a[5])
+  local tHas = (sOn == "T" or sOn == "S") and K.GetMaterialFlexiColourForTrack(track) or (sOn == "C0" or sOn == "C1") and K.GetMaterialFlexiColourForCarsOnTrack(track) or {}
+  if not v or not tHas[sTag] then return "REFUSED|RIDECOL|" .. (v and "no such colour" or "value") end
+  local sel
+  if sOn == "S" then sel = find(track, tostring(a[6])) if not sel then return "REFUSED|RIDECOL|pieces this game does not have" end end
+  local clh = x.newHier()
+  if sOn == "T" then K.SetMaterialFlexiColourForTrack(clh, track, sTag, v)
+  elseif sOn == "S" then K.SetSelectionMaterialColourForSemanticTag(clh, sel, sTag, v)
+  else K.SetMaterialFlexiColourForCarsOnTrack(clh, track, sTag, sOn == "C1", v) end
+  return (x.commit(clh) and "OK" or "REFUSED") .. "|RIDECOL"
 end
 -- the gates of a station, to compare: which there are, and where to the decimetre
 function M.Gates(e)
