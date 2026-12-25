@@ -454,12 +454,15 @@ function M.Gate(a, x)
   local ride = W.transform:CalculateWorldTransform(e)
   local bFound
   local ok = x.commit(clh, Vector3:new(px, py, pz), function()
-    clh:BeginVolumeModificationsBlock()
-    join:SetPosition(Vector3:new(px, py, pz), {})
-    bFound = V:GetPlatformGateJoinSuccess(join)
-    if bFound then W.editors:UpdatePreviewTransform(tok, ride:ToLocal(join:GetTransform())) end
-    clh:EndVolumeModificationsBlock()
-    coroutine.yield()
+    -- (over a few frames, as the tool: a game stopped while drawing just after a gate had been shown and committed at once)
+    for _ = 1, 8 do
+      clh:BeginVolumeModificationsBlock()
+      join:SetPosition(Vector3:new(px, py, pz), {})
+      bFound = V:GetPlatformGateJoinSuccess(join)
+      if bFound then W.editors:UpdatePreviewTransform(tok, ride:ToLocal(join:GetTransform())) end
+      clh:EndVolumeModificationsBlock()
+      coroutine.yield()
+    end
     if bFound then clh:SetPerformTerrainModificationsModifyVolumes(true) end
     return bFound
   end, a[7] == "0")

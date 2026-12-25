@@ -13,6 +13,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     local e for _, n in pairs(W.rides:GetAllRides() or {}) do for _, x in pairs(W.rides:GetStationsForRide(n) or {}) do e = e or x end end
     if not e then S("no station") return end
     while api.undo.IsPreviewingChangeList() or api.undo.IsBusy() do Y() end
+    if (T.s ~= "N") ~= (R[T.sType == "Entrance" and "HasEntranceGate" or "HasExitGate"](R, e) and true or false) then S("REFUSED " .. T.s .. ": the gates are not as expected") return end
     if T.s == "T" then
       local st, clh = R:GetRideStationEditToken(e), ed:CreateUndoOperationsHierarchy()
       clh:BeginVolumeModificationsBlock()
