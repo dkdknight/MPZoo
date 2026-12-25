@@ -77,6 +77,7 @@ function session()
     return nil
   end
   STOP = function() bStop = true """ + (m.group(0).strip() if m else '') + """ if HD.peerLeft then HD.peerLeft() end end
+  REFUSE = function() local co = coroutine.create(function() acquire() local wt, pt = prevPreview('peer') HD.cancel(pt) release() end) bRemote = true local ok, e = coroutine.resume(co) bRemote = false if not ok then error(e) end end
   -- (another player's action stopped between its preview and its commit)
   HALF = function() local co = coroutine.create(function() acquire() prevPreview("peer") coroutine.yield() end) bRemote = true local ok, e = coroutine.resume(co) bRemote = false if not ok then error(e) end end
 end
@@ -274,4 +275,7 @@ for making in (0, 5):
         if hand: L.execute('undo.CancelPreview(P1)')
         L.execute('W2, P2 = undo.PreviewChangeList("next")')
         check('the co-op left in the middle of an action (%s, %s): its preview is closed, the next tool gets its own' % ('being made' if making else 'made', 'a tool in hand' if hand else 'no tool'), a is not None and lua('P2 ~= nil and OPEN == P2') and lua('EARLY') == 0 and lua('STALE') == 0, (a, lua('OPEN'), lua('EARLY'), lua('STALE')))
+modes(); g.REFUSE(); g.STOP(); check('an action refused, then the session stops: its preview is not cancelled twice', lua('OPEN') is None and lua('STALE') == 0, (lua('OPEN'), lua('STALE')))
+bad = [i + 1 for i, l in enumerate(src[src.index('-- incoming: apply peer actions'):].split('\n')) if 'tUndoPrev.CancelPreview(' in l]
+check('no action cancels its preview behind the back of HD.cancel', not bad, bad)
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

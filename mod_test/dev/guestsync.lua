@@ -3,7 +3,9 @@
 -- window showed other numbers to each player (seen by hand, 25/12/2026). The host sends what its own game answers to those
 -- windows, and the game of a guest reads that instead of its own. The people seen walking stay each game's own.
 --   GUESTS|key|value|key|value...   host -> all, every 2 s: what changed; everything again every 20 s
---   GUESTQ|key|key...               guest -> host: thoughts about one place (entrance, shop, habitat) whose window is open
+--   GUESTQ|ALL                      guest -> host: everything, at the start of its session
+--   GUESTQ|key|key...               guest -> host: thoughts about one place (entrance, shop, exhibit) whose window is open, and
+--                                   about the habitats one after the other (their window reads them once, when it opens)
 --   GUESTA|key|value...             the answer, to that guest only
 -- Texts are the game's own translation keys: each player reads them in the language of their game.
 if MPZ.GuestSync and MPZ.GuestSync.Uninstall then pcall(MPZ.GuestSync.Uninstall) end
@@ -17,15 +19,18 @@ local bHost = not MPZ.sCoopPeer
 local function L(s) MPZ.log("GUESTS " .. tostring(s)) end
 local function now() return api.time.GetTotalTimeUnscaled() end
 
--- objects: entity ids are not the same in the two games. An animal is named by its GUID, a place by where it stands (setsync.lua)
+-- objects: entity ids are not the same in the two games. An animal is named by its GUID (UID in an exhibit), a place by where it
+-- stands (setsync.lua)
 local tRef = { referenceEntity = true, nTrendingAnimalID = true, nTrendingShopID = true, nTrendingFacilityID = true }
-local tKeyOf, tAtKey = {}, {}   -- remembered for a minute: looking for a place goes through all of them
+local X = W.exhibits
+local tKeyOf, tAtKey = {}, {}
 local function keyOf(e)
   local x = tKeyOf[e]
-  if x and now() - x.t < 60 then return x.s end
+  if x and now() - x.t < 20 then return x.s end
   local ok, s = pcall(function()
     if A:HasAnimalBrain(e) then local g = A:EntityIDToAnimalGUID(e) return g and "a" .. tostring(g) end
-    local k = MPZ.SetSync and MPZ.SetSync.Key(e)
+    if X and X:EntityIsExhibitAnimal(e) then local u = X:ExhibitAnimalEntityIDToUID(e) return u and "u" .. tostring(u) end
+    local k = MPZ.SetSync and MPZ.SetSync.PeekKey(e)
     return k and "p" .. k
   end)
   s = ok and s or nil
@@ -35,21 +40,23 @@ end
 local tAnimals, tAnimalsAt = nil, -100
 local function atKey(s)
   local x = tAtKey[s]
-  if x and now() - x.t < 60 then return x.e end
+  if x and now() - x.t < 20 then return x.e end
   local ok, e = pcall(function()
-    if s:sub(1, 1) == "p" then return MPZ.SetSync and MPZ.SetSync.Find(s:sub(2)) end
-    if s:sub(1, 1) ~= "a" then return nil end
+    if s:sub(1, 1) == "p" then return MPZ.SetSync and MPZ.SetSync.PeekFind(s:sub(2)) end
     if now() - tAnimalsAt > 5 then   -- (looked for among the animals there are: the game stops on an unknown GUID)
       tAnimals, tAnimalsAt = {}, now()
-      for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do tAnimals[tostring(A:EntityIDToAnimalGUID(id))] = id end
+      for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do tAnimals["a" .. tostring(A:EntityIDToAnimalGUID(id))] = id end
+      for _, h in pairs(X and W.facilities:GetAllExhibitEntityIDs() or {}) do
+        for _, x in pairs(X:GetAnimalsInExhibit(h) or {}) do if type(x) == "table" and x.nEntityID then tAnimals["u" .. tostring(X:ExhibitAnimalEntityIDToUID(x.nEntityID))] = x.nEntityID end end
+      end
     end
-    return tAnimals[s:sub(2)]
+    return tAnimals[s]
   end)
   e = ok and e or nil
   tAtKey[s] = { e = e, t = now() }
   return e
 end
-local function there(e) local ok, b = pcall(function() return A:HasAnimalBrain(e) or T:HasTransform(e) end) return ok and b end
+local function there(e) local ok, b = pcall(function() return A:HasAnimalBrain(e) or X and X:EntityIsExhibitAnimal(e) or T:HasTransform(e) end) return ok and b end
 
 -- values as text: n<number>; b0 b1 z s<length>:<text> e<length>:<object> d<age in months>; {<key><value>...}
 local function ser(v, r, sName, nDeep)
@@ -145,12 +152,12 @@ local tAll = {
   { "TH", function() return G:GetGlobalThoughtsHistory() end },
 }
 local tLast, tFull = {}, -100
-M.Frame = function(bFull)   -- nil when nothing changed
+M.Frame = function(bFull, bOne)   -- nil when nothing changed; bOne: for one guest, the others still have to be told
   local r = {}
   for _, x in ipairs(tAll) do
     local ok, s = pcall(function() return pack(x[2]()) end)
     if not ok then if not M.sErr then M.sErr = x[1] .. " " .. tostring(s) L("error " .. M.sErr) end
-    elseif bFull or s ~= tLast[x[1]] then tLast[x[1]] = s r[#r + 1] = x[1] .. "|" .. s end
+    elseif bFull or s ~= tLast[x[1]] then if not bOne then tLast[x[1]] = s end r[#r + 1] = x[1] .. "|" .. s end
   end
   return #r > 0 and "GUESTS|" .. table.concat(r, "|") or nil
 end
@@ -168,6 +175,7 @@ end
 MPZ.Coop.H.GUESTQ = function(a)
   if not bHost then return "OK|GUESTS" end
   M.nAsked = M.nAsked + 1
+  if a[2] == "ALL" then return M.Frame(true, true) or "OK|GUESTS" end
   local r = {}
   for i = 2, math.min(#a, 9) do
     if a[i] ~= "" then
@@ -202,19 +210,24 @@ local function hook(o, sFn, fn)
   rawset(o, sFn, f)
   M.tPrev[#M.tPrev + 1] = { o, sFn, prev, f }
 end
-local function host(k) local x = M.tHost[k] return x and x.t end
+-- (all of it comes again every 20 s: older than a minute, the host is away, in the hub for example, and this game goes on alone)
+local function host(k) local x = M.tHost[k] return x and now() - x.nAt < 60 and x.t or nil end
 local function plain(k) return function() local t = host(k) if not t then return false end local r = {} for i = 1, t.n do r[i] = copy(t[i]) end return true, table.unpack(r, 1, t.n) end end
 local function first(t, n) local r = {} for i = 1, math.min(#t, n or #t) do r[i] = copy(t[i]) end return r end
-local function place(tList, n, m)
+local function question(tList, n, m)
   local r = {}
   for _, e in ipairs(tList) do local k = keyOf(e) if k then r[#r + 1] = k end end
-  if #r == 0 then return false end
+  if #r == 0 then return nil end
   table.sort(r)
-  local q = string.format("Q%d,%g;", n or 10, m or 0) .. table.concat(r, ";")
+  return string.format("Q%d,%g;", n or 10, m or 0) .. table.concat(r, ";")
+end
+local function place(tList, n, m)
+  local q = question(tList, n, m)
+  if not q then return false end
   if not M.tWant[q] then M.bNow = true end
   M.tWant[q] = now()
   local x = M.tHost[q]
-  if not x or now() - x.nAt > 15 then return false end
+  if not x or now() - x.nAt > 120 then return false end
   return true, copy(x.t[1]) or {}, x.t[2], copy(x.t[3])
 end
 if not bHost then
@@ -253,8 +266,37 @@ M.Uninstall = function()
   M.tPrev, M.tHost, M.tWant = {}, {}, {}
   if MPZ.Coop and MPZ.Coop.H then MPZ.Coop.H.GUESTS, MPZ.Coop.H.GUESTQ, MPZ.Coop.H.GUESTA = nil, nil, nil end
 end
+local function anybody()
+  local K = MPZ.Link
+  if not K or not K.tPeers then return true end
+  for _, p in pairs(K.tPeers) do if p.bHello then return true end end
+  return false
+end
+-- four habitats at each look, all of them in turn: what the window of a habitat shows is then known before it opens
+local tTurn, nTurn = {}, 0
+local function habitats(r)
+  if nTurn >= #tTurn then
+    tTurn, nTurn = {}, 0
+    for _, h in pairs(W.habitat and W.habitat:GetHabitats() or {}) do tTurn[#tTurn + 1] = h end
+    if M.tTurnAt and now() - M.tTurnAt < 20 then nTurn = #tTurn return end   -- (few habitats: not all the time)
+    M.tTurnAt = now()
+  end
+  for _ = 1, 4 do
+    nTurn = nTurn + 1
+    local h = tTurn[nTurn]
+    if not h then return end
+    if T:HasTransform(h) then
+      local t = {}
+      for _, e in ipairs(W.habitat:GetAnimalsInHabitat(h) or {}) do t[#t + 1] = e end
+      t[#t + 1] = h
+      local q = question(t, 5, 0.001)
+      if q and not M.tWant[q] then r[#r + 1] = esc(q) end
+    end
+  end
+end
 M.Step = function()   -- one look, every 2 s (at once when a window opens)
   if bHost then
+    if not anybody() then tFull = -100 return end
     local bFull = now() - tFull >= 20
     if bFull then tFull = now() end
     local s = M.Frame(bFull)
@@ -263,8 +305,11 @@ M.Step = function()   -- one look, every 2 s (at once when a window opens)
   end
   local r = {}
   for q, t in pairs(M.tWant) do
-    if now() - t > 6 then M.tWant[q] = nil M.tHost[q] = nil elseif #r < 8 then r[#r + 1] = esc(q) end
+    if now() - t > 6 then M.tWant[q] = nil elseif #r < 4 then r[#r + 1] = esc(q) end
   end
+  for q, x in pairs(M.tHost) do if q:sub(1, 1) == "Q" and now() - x.nAt > 120 then M.tHost[q] = nil end end
+  if not host("IN") then MPZ.Coop.N.send("GUESTQ|ALL") return end
+  habitats(r)
   if #r > 0 then M.nAsked = M.nAsked + 1 MPZ.Coop.N.send("GUESTQ|" .. table.concat(r, "|")) end
 end
 MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()

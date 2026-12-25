@@ -29,6 +29,12 @@ for i, n in enumerate(NAMES[:9]):
 print('   objects behind the thoughts: PC1 %s, PC2 %s' % (a[-1], b[-1]))
 for _ in range(5): e = both(ENTRANCE); time.sleep(1.5)
 check('the thoughts about the entrance: the same', e[0] == e[1], '%s | %s' % (e[0][:120], e[1][:120]))
+HAB = r"""(function() local W=api.world.GetWorldAPIs() local r={} for _,h in ipairs(W.habitat:GetHabitats()) do local t=W.habitat:GetAnimalsInHabitat(h) t[#t+1]=h
+ local x=W.guests:GetGlobalThoughtSummaryForEntities(5,t,0.001) local s={} for _,y in ipairs(x) do s[#s+1]=y.sUIString..'='..y.nCount end r[#r+1]=#t..':'..table.concat(s,' ') end table.sort(r) return #r..' '..table.concat(r,'/') end)()""".replace('\n', ' ')
+e = both(HAB)   # (read once, as the window of a habitat does when it opens)
+check('the thoughts about each habitat, at the first look: the same', e[0] == e[1] and e[0][:2] != '0 ', '%s | %s' % (e[0][:110], e[1][:110]))
+for pc in (1, 2): lua(pc, "local W=api.world.GetWorldAPIs() W.InfoPopUpComponent:CreateAndOpenInfoPopUpForEntity(W.habitat:GetHabitats()[1]) return 1", 4)
+time.sleep(4); check('the window of a habitat opens, the games hold', alive(1) and alive(2))
 lua(1, "local h=%s h:ChangeSimulationSpeedSettings(false, h.nTimeScaleIndex) return 1" % HUD, 4)
 for tab in ('guests', 'overview'):
     for pc in (1, 2): lua(pc, "%s:SwitchUIMode(true, 'ParkManagement', '%s') return 1" % (HUD, tab), 4)

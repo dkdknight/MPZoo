@@ -7,7 +7,7 @@
   and each game kept its own (seen by hand). Any player can change them, and the panel of the others shows the choice.
 - **New: the window of the visitors shows the same thing to everybody**: how many, their satisfaction, energy, hunger, thirst,
   toilets and education, what they spend, their thoughts and how many share them, the favourite species and the graphs, as
-  well as the thoughts shown for the entrance, a shop or a habitat. They are those of the host's game. The people seen
+  well as the thoughts shown for the entrance, a shop, an exhibit or a habitat. They are those of the host's game. The people seen
   walking in the zoo are still each game's own.
 - **Fixed: the game stopped when a player took a blueprint or a building in hand while a long series of actions of another
   player was being applied** (seen by hand: the guest, during fifty undos of the host). Every action of another player takes

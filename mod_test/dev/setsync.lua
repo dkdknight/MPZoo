@@ -142,6 +142,10 @@ local function fresh() if not tMap or api.time.GetTotalTimeUnscaled() - tMapTime
 local function toPeer(e) fresh() local k = tKeyOf[e] if not k then rebuild() k = tKeyOf[e] end return k end
 local function fromPeer(sKey) fresh() local e = tMap[sKey] if not e then rebuild() e = tMap[sKey] end return e end
 M.Key, M.Find = toPeer, fromPeer
+-- the same for something only shown (guestsync.lua): what is not in the lists is not looked for again each time, the lists are at most 20 s old
+local function recent() if not tMap or api.time.GetTotalTimeUnscaled() - tMapTime > 20 then rebuild() end end
+M.PeekKey = function(e) recent() return tKeyOf[e] end
+M.PeekFind = function(sKey) recent() return tMap[sKey] end
 -- stations of the rides, by their place
 local function stations()
   local r = {}

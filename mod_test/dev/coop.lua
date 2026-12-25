@@ -2593,7 +2593,7 @@ local function stampDo(a, st)
   while b == nil and n < 300 do coroutine.yield() n = n + 1 b = tUndoPrev.CanCommitPreview(pt) end
   if not b then
     st.pt = nil
-    wt = tUndoPrev.CancelPreview(pt)
+    wt = HD.cancel(pt)
     wait(function() return api.undo.IsOperationComplete(wt) end)
     return over("REFUSED|STAMP|" .. tostring(b))
   end
@@ -2609,7 +2609,7 @@ H.STAMP = function(a)
   local st = {}
   local ok, r = pcall(stampDo, a, st)
   if not ok then   -- nothing is left open: a preview that stays would stop everything that comes after
-    if st.pt then pcall(function() local wt = tUndoPrev.CancelPreview(st.pt) wait(function() return api.undo.IsOperationComplete(wt) end) end) end
+    if st.pt then pcall(function() local wt = HD.cancel(st.pt) wait(function() return api.undo.IsOperationComplete(wt) end) end) end
     if st.pvw then pcall(function() st.pvw:ReleaseContents() end) end
     strokeEnd()
     error(r, 0)
@@ -2655,7 +2655,7 @@ H.LAKEOP = function(a)
   local st = {}
   local okD, r = pcall(HD.lakeOpDo, a, st, bSplit, fnOp, fnFirst, fnLast, sName, p, np, f, nf)
   if not okD then   -- nothing is left open: a preview that stays would stop everything that comes after
-    if st.pt then pcall(function() local wt = tUndoPrev.CancelPreview(st.pt) wait(function() return api.undo.IsOperationComplete(wt) end) end) end
+    if st.pt then pcall(function() local wt = HD.cancel(st.pt) wait(function() return api.undo.IsOperationComplete(wt) end) end) end
     error(r, 0)
   end
   return r
@@ -2742,7 +2742,7 @@ H.LAKE = function(a)
       while b == nil and n < 300 do coroutine.yield() n = n + 1 b = tUndoPrev.CanCommitPreview(pt) end
       if not b or not (tGtPrev.IsPreviewLakeAdditionCommitableInPractice or gt.IsPreviewLakeAdditionCommitableInPractice)(gt) then
         ptL = nil
-        wt = tUndoPrev.CancelPreview(pt)
+        wt = HD.cancel(pt)
         wait(function() return api.undo.IsOperationComplete(wt) end)
         return "REFUSED|LAKE|" .. tostring(b)
       end
@@ -2751,7 +2751,7 @@ H.LAKE = function(a)
       wait(function() return api.undo.IsOperationComplete(wt) end)
       return "OK|LAKE"
     end)
-    if not okL and ptL then pcall(function() local wt = tUndoPrev.CancelPreview(ptL) wait(function() return api.undo.IsOperationComplete(wt) end) end) end
+    if not okL and ptL then pcall(function() local wt = HD.cancel(ptL) wait(function() return api.undo.IsOperationComplete(wt) end) end) end
     pcall(tGtPrev.ResetPreviewLakeAddition, gt)
     bLakeRemote = false
     -- (a lake a local tool asked meanwhile, when a brush cut a lake in two: asked now, the tool is waiting for it)
@@ -2780,7 +2780,7 @@ H.LAKE = function(a)
     n = 0
     while b == nil and n < 300 do coroutine.yield() n = n + 1 b = tUndoPrev.CanCommitPreview(pt) end
     if not b then
-      wt = tUndoPrev.CancelPreview(pt)
+      wt = HD.cancel(pt)
       wait(function() return api.undo.IsOperationComplete(wt) end)
       return "REFUSED|LAKE|" .. tostring(b)
     end
