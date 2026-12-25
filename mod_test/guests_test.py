@@ -16,9 +16,17 @@ class Game:
           GetGlobalThoughtSummary = function(_, n, e, m) if e then return thoughts(n, "@" .. (FORMS[e] or BRAINS[e])), N, {} end return thoughts(n), N, { nPositivePercentage = N / 10, sTrendingSpecies = "Boar", nTrendingAnimalID = 501 + SH, nTrendingShopID = 71 + SH } end,
           GetGlobalThoughtSummaryForEntities = function(_, n, t, m) local k = {} for _, e in ipairs(t) do k[#k + 1] = tostring(FORMS[e] or BRAINS[e] or EX[e]) end table.sort(k) return thoughts(n, "@" .. table.concat(k, "&")), N end,
           GetGlobalAverageNeedHistory = function() return { { nHunger = 0 / 0 }, { nHunger = N / 1000 } } end, GetGlobalThoughtsHistory = function() return { { nPositiveThoughtsPercentage = N / 10 } } end }
+        local function sum(n) return { nShops = n * 10.5, nParkEntranceTickets = n, nWages = -7, PerAnimal = { Boar = n } } end
+        MON = { GetSummaryForPeriod = function(_, n) if n == 1 then return sum(N) end if n == 2 and not FIRST then return sum(N + 1) end end, GetLifetimeSummary = function() return sum(N * 100) end,
+          GetSummaryForAllQuarters = function(_, t, a, b) for y = 1, 2 do t[y] = {} for q = 1, 4 do t[y][q] = sum(N + y * 10 + q) a[#a + 1] = y * 4 + q end end b.Boar = N return t end }
+        FAC = { GetAllExhibitEntityIDs = function() return { 72 + SH } end, GetUIFacilityData = function() return { { nEntityID = 71 + SH } } end,
+          GetSeasonTrivia = function(_, e) if e ~= 71 + SH then error("THE GAME STOPS") end return N, { nSales = N, nRevenue = N * 3 }, { nSales = 1, nRevenue = N }, { nSales = N * 9, nRevenue = N * 5 }, "opened here " .. SH end }
+        RAWM, RAWF = {}, {} for k, f in pairs(MON) do RAWM[k] = f end for k, f in pairs(FAC) do RAWF[k] = f end
+        function money() local a, b = {}, {} local t = MON:GetSummaryForAllQuarters({}, a, b) return dump(MON:GetSummaryForPeriod(1)) .. dump(MON:GetSummaryForPeriod(2)) .. dump(MON:GetLifetimeSummary()) .. dump(t) .. dump(a) .. dump(b) end
+        function sales() local a, b, c, d, o = FAC:GetSeasonTrivia(71 + SH) return a .. dump(b) .. dump(c) .. dump(d), o end
         RAWG = {} for k, f in pairs(G) do RAWG[k] = f end
         P = { GetParkVisitorSeasonStats = function() return N * 2, 0, N * 9, N * 3 end, GetTimeOfMonth = function() return date(NOW + 2) end }
-        api = { world = { GetWorldAPIs = function() return { guests = G, park = P, habitat = { GetHabitats = function() return { 70 + SH } end, GetAnimalsInHabitat = function() return { 500 + SH, 501 + SH } end }, facilities = { GetAllExhibitEntityIDs = function() return { 72 + SH } end }, exhibits = { EntityIsExhibitAnimal = function(_, e) return EX[e] ~= nil end, ExhibitAnimalEntityIDToUID = function(_, e) if not EX[e] then error("THE GAME STOPS") end return EX[e] end, GetAnimalsInExhibit = function() local r = {} for e in pairs(EX) do r[#r + 1] = { nEntityID = e } end return r end }, animalsDataHelpers = { GetAllAnimalEntities = function() local r = {} for e in pairs(BRAINS) do r[#r + 1] = e end return r end },
+        api = { world = { GetWorldAPIs = function() return { guests = G, park = P, habitat = { GetHabitats = function() return { 70 + SH } end, GetAnimalsInHabitat = function() return { 500 + SH, 501 + SH } end }, facilities = FAC, money = MON, exhibits = { EntityIsExhibitAnimal = function(_, e) return EX[e] ~= nil end, ExhibitAnimalEntityIDToUID = function(_, e) if not EX[e] then error("THE GAME STOPS") end return EX[e] end, GetAnimalsInExhibit = function() local r = {} for e in pairs(EX) do r[#r + 1] = { nEntityID = e } end return r end }, animalsDataHelpers = { GetAllAnimalEntities = function() local r = {} for e in pairs(BRAINS) do r[#r + 1] = e end return r end },
             animals = { HasAnimalBrain = function(_, e) return BRAINS[e] ~= nil end, EntityIDToAnimalGUID = function(_, e) if not BRAINS[e] then error("THE GAME STOPS") end return BRAINS[e] end },
             transform = { HasTransform = function(_, e) return FORMS[e] ~= nil end } } end },
           time = { GetTotalTimeUnscaled = function() return NOW end }, task = { Spawn = function(f) return coroutine.create(f) end, YieldFrame = coroutine.yield } }
@@ -64,6 +72,10 @@ check('the thoughts about one shop: the own ones first, those of the host a mome
 check('the thoughts about a habitat and its animals: the same', s1[1][1].replace(' ', '') == s1[0][1].replace(' ', ''), s1)
 check('the window of a habitat reads once, when it opens: already the thoughts of the host', 'g-1' in b.g.habitatOpens() and b.g.habitatOpens() == h.g.habitatOpens(), (b.g.habitatOpens(), h.g.habitatOpens()))
 a.g.exhibit(); net(h, [a, b], 1); check('an exhibit, with its animals', '77&78' in a.g.exhibit() and a.g.exhibit() == h.g.exhibit(), a.g.exhibit())
+a.g.money(); a.g.sales(); net(h, [a, b], 1)
+check('the finances: seasons, whole history and species as in the host game', a.g.money() == h.g.money(), (a.g.money()[:300], h.g.money()[:300]))
+check('the sales of a shop as well; the day it opened stays its own', a.g.sales()[0] == h.g.sales()[0] and a.g.sales()[1] == 'opened here 1000', (a.g.sales(), h.g.sales()))
+h.L.execute('FIRST = true'); a.L.execute('FIRST = true'); net(h, [a, b], 3); check('no season before this one: none here either', a.L.eval('MON:GetSummaryForPeriod(2) == nil') is True); h.L.execute('FIRST = nil'); a.L.execute('FIRST = nil')
 net(h, [a, b], 20); a.take(); a.g.frames(200); t = a.take(); check('the windows are closed: only the habitat is asked for, now and then', len(t) <= 1 and all(m.count('|') == 1 and '1.00,2' in m for m in t), t)
 a.g.frames(1400); check('the host is away for more than a minute: the game shows its own visitors', a.g.window().startswith('210 0.21'), a.g.window()[:60])
 c = Game('ip', 9000, 77); a.take(); net(h, [a, b, c], 0.2); check('a guest arrives: it has everything at once', c.g.window() == b.g.window(), c.g.window()[:80])
@@ -71,18 +83,18 @@ h.L.execute('MPZ.Link = { tPeers = {} }'); h.take(); h.g.N = 556; h.g.frames(400
 a.L.execute('for i = 1, 5 do local t = G:GetGlobalThoughtSummary(10) t[1].referenceEntity = "spoilt" t[1].sName = nil end'); check('what a window writes in what it read changes nothing', a.g.window() == b.g.window())
 L = a.L; L.execute('FORMS[1070] = nil'); check('a place sold here since: no pin, never an unknown object', 'referenceEntity=1.00' not in a.g.window() and a.g.window() != b.g.window())
 SIZE.clear(); net(h, [a, b], 40); check('nothing changes: next to nothing is sent', len(SIZE) <= 26 and max(SIZE) < 20000, (len(SIZE), max(SIZE)))
-bad = ['GUESTS', 'GUESTS|IN', 'GUESTS|IN|', 'GUESTS|IN|n', 'GUESTS|THO|{{{{{{{{{{', 'GUESTS|NEEDS|{s9:x', 'GUESTS|FAV|s999999999:x', 'GUESTS|TH|{zz}', 'GUESTS|XX|%zz', 'GUESTA|IN|?', 'GUESTS|BRAIN|{n?;b1}']
+bad = ['GUESTS', 'GUESTS|IN', 'GUESTS|IN|', 'GUESTS|IN|n', 'GUESTS|THO|{{{{{{{{{{', 'GUESTS|NEEDS|{s9:x', 'GUESTS|FAV|s999999999:x', 'GUESTS|TH|{zz}', 'GUESTS|XX|%zz', 'GUESTA|IN|?', 'GUESTA|@S;p9|{}', 'GUESTA|@M|n1;', 'GUESTS|BRAIN|{n?;b1}']
 r = []
 for m in bad:
     try: r.append(a.g.recv(m))
     except Exception as e: r.append('ERROR ' + str(e))
 check('bad messages are refused without harm', all(x == 'OK|GUESTS' for x in r) and a.g.window().startswith('556 0.556'), (r, a.g.window()))
 r = []
-for m in ['GUESTQ', 'GUESTQ|', 'GUESTQ|Q', 'GUESTQ|Q99,0;p1', 'GUESTQ|Q5,0;p7.00#1', 'GUESTQ|Q5,0;ag-9', 'GUESTQ|Q5,...;ag-1', 'GUESTQ|' + 'Q5,0;x|' * 50]:
+for m in ['GUESTQ', 'GUESTQ|', 'GUESTQ|Q', 'GUESTQ|Q99,0;p1', 'GUESTQ|Q5,0;p7.00#1', 'GUESTQ|Q5,0;ag-9', 'GUESTQ|@S;p1.00,2.00,3.00#1', 'GUESTQ|@S;', 'GUESTQ|@S;zz', 'GUESTQ|@X', 'GUESTQ|Q5,...;ag-1', 'GUESTQ|' + 'Q5,0;x|' * 50]:
     try: r.append(h.g.recv(m))
     except Exception as e: r.append('ERROR ' + str(e))
 check('bad questions as well, and never about an object that is not there', all(x == 'OK|GUESTS' for x in r), r)
 net(h, [a, b], 21); check('after them the window is right again', b.g.window() == w[2] or b.g.window().startswith('556 '), b.g.window())
-a.L.execute('MPZ.GuestSync.Uninstall()'); check('the co-op is left: the game reads its own visitors again', a.g.window().startswith('210 0.21') and a.L.eval('(function() for k, f in pairs(RAWG) do if G[k] ~= f then return false end end return true end)()'))
+a.L.execute('MPZ.GuestSync.Uninstall()'); check('the co-op is left: the game reads its own visitors again', a.g.window().startswith('210 0.21') and a.L.eval('(function() for x, y in pairs({ [RAWG] = G, [RAWM] = MON, [RAWF] = FAC }) do for k, f in pairs(x) do if y[k] ~= f then return false end end end return true end)()'))
 check('no error kept', h.L.eval('MPZ.GuestSync.sErr') is None and b.L.eval('MPZ.GuestSync.sErr') is None, (h.L.eval('MPZ.GuestSync.sErr'), b.L.eval('MPZ.GuestSync.sErr')))
 print('%d / %d reussis' % (ok, n)); raise SystemExit(0 if ok == n else 1)

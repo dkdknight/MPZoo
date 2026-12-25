@@ -7,6 +7,9 @@
 --   GUESTQ|key|key...               guest -> host: thoughts about one place (entrance, shop, exhibit) whose window is open, and
 --                                   about the habitats one after the other (their window reads them once, when it opens)
 --   GUESTA|key|value...             the answer, to that guest only
+-- The money is shared by simsync.lua, but not where it comes from: the windows of the finances and of the shops count what the
+-- visitors of their own game spent. Same thing here: the seasons under way, before and since the start are sent as above, the
+-- whole history (key @M) and the sales of one shop (key @S;place) are asked while their window is open.
 -- Texts are the game's own translation keys: each player reads them in the language of their game.
 if MPZ.GuestSync and MPZ.GuestSync.Uninstall then pcall(MPZ.GuestSync.Uninstall) end
 local W = api.world.GetWorldAPIs()
@@ -16,6 +19,7 @@ MPZ.GuestSync = M
 MPZ.nGuestGen = (MPZ.nGuestGen or 0) + 1
 local nGen = MPZ.nGuestGen
 local bHost = not MPZ.sCoopPeer
+local C, F = W.money, W.facilities
 local function L(s) MPZ.log("GUESTS " .. tostring(s)) end
 local function now() return api.time.GetTotalTimeUnscaled() end
 
@@ -150,6 +154,9 @@ local tAll = {
   { "THO", function() return G:GetGlobalThoughtSummary(10) end },
   { "NH", function() return G:GetGlobalAverageNeedHistory() end },
   { "TH", function() return G:GetGlobalThoughtsHistory() end },
+  { "M1", function() return C:GetSummaryForPeriod(1) or {} end },
+  { "M2", function() return C:GetSummaryForPeriod(2) or {} end },
+  { "ML", function() return C:GetLifetimeSummary() or {} end },
 }
 local tLast, tFull = {}, -100
 M.Frame = function(bFull, bOne)   -- nil when nothing changed; bOne: for one guest, the others still have to be told
@@ -162,7 +169,28 @@ M.Frame = function(bFull, bOne)   -- nil when nothing changed; bOne: for one gue
   return #r > 0 and "GUESTS|" .. table.concat(r, "|") or nil
 end
 -- about one place, or several (a habitat and its animals): Q<count>,<least share>;<object>;<object>...
+-- (the sales are asked only of what the game itself lists as a facility)
+local tShops, tShopsAt = {}, -100
+local function isShop(e)
+  if now() - tShopsAt > 5 then
+    tShops, tShopsAt = {}, now()
+    for _, x in pairs(F:GetUIFacilityData() or {}) do local id = tonumber(x.nEntityID or x.entityID or x.id) if id then tShops[id] = true end end
+  end
+  return tShops[e]
+end
 local function about(q)
+  if q == "@M" then
+    local tMonths, tSpecies = {}, {}
+    local t = C:GetSummaryForAllQuarters({}, tMonths, tSpecies)
+    return pack(t, tSpecies)
+  end
+  local sShop = q:match("^@S;(.+)$")
+  if sShop then
+    local e = atKey(sShop)
+    if not e or not there(e) or not isShop(e) then return nil end
+    local nCost, tNow, tBefore, tAll2 = F:GetSeasonTrivia(e)
+    return pack(nCost, tNow, tBefore, tAll2)
+  end
   local n, m, s = q:match("^Q(%d+),([%d%.]+);(.+)$")
   n, m = tonumber(n), tonumber(m)
   if not n or not m or n > 20 then return nil end
@@ -192,7 +220,7 @@ MPZ.Coop.H.GUESTS = function(a)
   M.nRecv = M.nRecv + 1
   for i = 2, #a - 1, 2 do
     local ok, t = pcall(unpackText, a[i + 1])
-    if ok and type(t[1]) ~= ((a[i] == "IN" or a[i] == "HAPPY" or a[i] == "SEASON") and "number" or "table") then ok, t = false, "kind" end
+    if ok and type(t[1]) ~= ((a[i] == "IN" or a[i] == "HAPPY" or a[i] == "SEASON" or a[i]:sub(1, 2) == "@S") and "number" or "table") then ok, t = false, "kind" end
     if ok then M.tHost[unesc(a[i])] = { t = t, nAt = now() } elseif not M.sErr then M.sErr = tostring(t) L("not read: " .. a[i] .. " " .. M.sErr) end
   end
   return "OK|GUESTS"
@@ -210,6 +238,26 @@ local function hook(o, sFn, fn)
   rawset(o, sFn, f)
   M.tPrev[#M.tPrev + 1] = { o, sFn, prev, f }
 end
+-- what this game answers, with the numbers of the host over its own: nothing a window counts on can then be missing
+local function over(tInto, t)
+  for k, v in pairs(t) do
+    if type(v) == "table" and type(tInto[k]) == "table" then over(tInto[k], v)
+    elseif tInto[k] == nil or type(tInto[k]) == type(v) then tInto[k] = copy(v) end
+  end
+  return tInto
+end
+local function hookOver(o, sFn, fn)
+  local prev = o and o[sFn]
+  if type(prev) ~= "function" then L("no function " .. sFn) return end
+  local f = function(self, ...)
+    local own = table.pack(prev(self, ...))
+    local ok, err = pcall(fn, own, ...)
+    if not ok and not M.sErr then M.sErr = sFn .. " " .. tostring(err) L("error " .. M.sErr) end
+    return table.unpack(own, 1, own.n)
+  end
+  rawset(o, sFn, f)
+  M.tPrev[#M.tPrev + 1] = { o, sFn, prev, f }
+end
 -- (all of it comes again every 20 s: older than a minute, the host is away, in the hub for example, and this game goes on alone)
 local function host(k) local x = M.tHost[k] return x and now() - x.nAt < 60 and x.t or nil end
 local function plain(k) return function() local t = host(k) if not t then return false end local r = {} for i = 1, t.n do r[i] = copy(t[i]) end return true, table.unpack(r, 1, t.n) end end
@@ -221,13 +269,16 @@ local function question(tList, n, m)
   table.sort(r)
   return string.format("Q%d,%g;", n or 10, m or 0) .. table.concat(r, ";")
 end
-local function place(tList, n, m)
-  local q = question(tList, n, m)
-  if not q then return false end
+local function asked(q)   -- the host's last answer; the question is asked again as long as somebody looks
   if not M.tWant[q] then M.bNow = true end
   M.tWant[q] = now()
   local x = M.tHost[q]
-  if not x or now() - x.nAt > 120 then return false end
+  return x and now() - x.nAt <= 120 and x or nil
+end
+local function place(tList, n, m)
+  local q = question(tList, n, m)
+  local x = q and asked(q)
+  if not x then return false end
   return true, copy(x.t[1]) or {}, x.t[2], copy(x.t[3])
 end
 if not bHost then
@@ -254,6 +305,24 @@ if not bHost then
     return true, r, nAll, copy(t[3])
   end)
   hook(G, "GetGlobalThoughtSummaryForEntities", function(n, tList, m) return place(tList, n, m) end)
+  hookOver(C, "GetSummaryForPeriod", function(own, n)
+    local t = host(n == 1 and "M1" or n == 2 and "M2" or "?")
+    if t and (own[1] ~= nil or next(t[1])) then own[1], own.n = over(copy(own[1]) or {}, t[1]), math.max(own.n, 1) end
+  end)
+  hookOver(C, "GetLifetimeSummary", function(own) local t = host("ML") if t and own[1] ~= nil then own[1] = over(copy(own[1]), t[1]) end end)
+  hookOver(C, "GetSummaryForAllQuarters", function(own, _, _, tSpecies)
+    local x = asked("@M")
+    if not x or type(own[1]) ~= "table" then return end
+    over(own[1], x.t[1])
+    if type(tSpecies) == "table" and type(x.t[2]) == "table" then over(tSpecies, x.t[2]) end
+  end)
+  hookOver(F, "GetSeasonTrivia", function(own, e)   -- (the last one, the day it opened, is this game's)
+    local k = keyOf(e)
+    local x = k and asked("@S;" .. k)
+    if not x then return end
+    if type(own[1]) == "number" then own[1] = x.t[1] end
+    for i = 2, 4 do if type(own[i]) == "table" and type(x.t[i]) == "table" then own[i] = over(copy(own[i]), x.t[i]) end end
+  end)
 end
 
 M.State = function()
@@ -307,7 +376,7 @@ M.Step = function()   -- one look, every 2 s (at once when a window opens)
   for q, t in pairs(M.tWant) do
     if now() - t > 6 then M.tWant[q] = nil elseif #r < 4 then r[#r + 1] = esc(q) end
   end
-  for q, x in pairs(M.tHost) do if q:sub(1, 1) == "Q" and now() - x.nAt > 120 then M.tHost[q] = nil end end
+  for q, x in pairs(M.tHost) do if q:find("^[Q@]") and now() - x.nAt > 120 then M.tHost[q] = nil end end
   if not host("IN") then MPZ.Coop.N.send("GUESTQ|ALL") return end
   habitats(r)
   if #r > 0 then M.nAsked = M.nAsked + 1 MPZ.Coop.N.send("GUESTQ|" .. table.concat(r, "|")) end

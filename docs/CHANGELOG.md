@@ -9,6 +9,9 @@
 - **Fixed: leaving a co-op game at the very moment an action of another player was being applied** left the preview of that action
   open for ever: no building tool worked any more, and the game stopped when a blueprint was taken in hand (found with two PCs).
   With a plant or another object in hand, the game could even stop at once.
+- **Fixed: a player cut off for nothing, and the zoo sent again, after more than 45 seconds of actions waiting.** While a long row
+  of actions was applied (what the others did during a load, or during a visit to the hub, on a slow PC), nothing was read
+  from the others: they were taken for silent, and the connection was closed. Found with two PCs.
 - Fixed: an action of another player on a lake, or a terrain stamp, refused by this game could have its preview cancelled twice when the
   session ended just after, which stops the game. Found by reading the code; tried with a pretend undo system only.
 

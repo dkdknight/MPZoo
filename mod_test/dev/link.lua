@@ -739,7 +739,7 @@ M.Events = function()
 end
 -- result of a N.poll(), whoever made it (this file or the session's pump): keeps track of the connections
 M.Seen = function(n)
-  if n >= 0 then local p = M.tPeers[N.from()] if p then p.tLastRx = now() end end
+  if n >= 0 then local p = M.tPeers[N.from()] if p then p.tLastRx = now() end else M.tDry = now() end
   M.Events()
 end
 
@@ -919,7 +919,10 @@ M.Tick = function()
   end
   for k, p in global.pairs(M.tPeers) do
     if M.sState ~= "idle" or not p.tLastRx then p.tLastRx = t
-    elseif t - p.tLastRx > 45 then
+    -- (nothing is read while a row of actions kept from before is applied: what the others sent meanwhile waits unread, and they
+    -- are not silent. Judged only when everything that arrived was read a moment ago. Two PCs, 25/12/2026: the zoo was sent
+    -- again after 45 s of edits)
+    elseif t - p.tLastRx > 45 and t - (M.tDry or -100) < 5 then
       L("peer " .. k .. " silent for 45 s: its connection is closed")
       if M.sRole == "host" then pcall(N.drop, k) else pcall(N.close) end
       M.Events()

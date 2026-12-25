@@ -45,4 +45,14 @@ for zoo, want in (('zoo 1', 1), ('zoo 2', 0)):
       session() TASK = coroutine.create(function() local o = thing() coroutine.yield() o = nil end) coroutine.resume(TASK)
       M.StopSession() M.LeaveWorld() N0 = BEFORE coroutine.resume(TASK) TASK = nil MPZ.nTicks = 102 R2 = M.DropAgain() MPZ.nTicks = 103 ZOO = "%s" R3 = M.DropAgain()''' % zoo)
     check('left in the frame of the stop, %s: done again three frames later only if the zoo is still there' % ('same zoo' if want else 'another zoo'), g.N0 == 4 and not g.R2 and bool(g.R3) == bool(want) and g.BEFORE == 4 + want, (g.N0, g.R2, g.R3, g.BEFORE))
+# a link silent for 45 s is closed, but not when what it sent waits unread behind a row of actions (the zoo was sent again for
+# nothing, two PCs, 25/12/2026)
+seen = re.search(r'^M\.Seen = function\(n\).*?^end$', src, re.M | re.S).group(0)
+dog = re.search(r'^  for k, p in global\.pairs\(M\.tPeers\) do\n    if M\.sState ~= "idle".*?^  end$', src, re.M | re.S).group(0)
+L.execute('N = { from = function() return 1 end, close = function() CLOSED = true end } peerLost = function(k) M.tPeers[k] = nil end M.Events = function() end ' + seen +
+          '\nWATCH = function() local t = NOW ' + dog + ' end\n'
+          'function minute(bRead, bSpeaks) M.sState, M.tPeers, M.tDry, CLOSED, WAIT = "idle", { { tLastRx = NOW } }, NOW, false, 0 for i = 1, 60 do NOW = NOW + 1 if bSpeaks and i % 5 == 0 then WAIT = WAIT + 1 end '
+          'if bRead or i == 60 then while WAIT > 0 do WAIT = WAIT - 1 M.Seen(20) end M.Seen(-1) end WATCH() end return CLOSED end')
+r = [L.eval('minute(%s, %s)' % x) for x in (('true', 'true'), ('true', 'false'), ('false', 'true'), ('false', 'false'))]
+check('a silent link is closed after 45 s, one that speaks is not, one that is not read either until it is', r == [False, True, False, True], r)
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)
