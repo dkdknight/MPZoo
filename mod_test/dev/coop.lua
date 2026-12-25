@@ -135,6 +135,7 @@ C.after = function(self, name, a1, r1)
   local rec = tHier[self]
   if rec then local ok, err = pcall(onCall, rec, name, a1, r1) if not ok then L("record error " .. name .. " " .. tostring(err)) end end
 end
+C.volMode = function(self, k, v) local rec = tHier[self] if rec and not bRemote then rec[k] = v end end
 C.bcl = function(self, b) local rec = tHier[self] if rec then rec.bcl = b end end
 local function patch(h)
   local mt = getmetatable(h)
@@ -170,6 +171,16 @@ local function patch(h)
       if C.post then pcall(C.post, t) end
       return t
     end)
+  end
+  -- how a shape goes over the paths that are there (the cutting tools: SetMagicModeModifyVolumes)
+  for sFn, k in pairs({ SetMagicModeModifyVolumes = "nMagic", SetErrorOnPathMergeUnchangedModifyVolumes = "bMergeErr" }) do
+    local f = rawget(mt, sFn)
+    if type(f) == "function" then
+      rawset(mt, sFn, function(self, v, ...)
+        if C.volMode then C.volMode(self, k, v) end
+        return f(self, v, ...)
+      end)
+    end
   end
   local fRem = rawget(mt, "RemoveVolume")
   if type(fRem) == "function" then
@@ -304,7 +315,7 @@ end
 local Vector2ok, Vector2 = pcall(require, "Vector2")
 local function deser(s, i)
   local c = s:sub(i, i)
-  if c == "s" then local j = s:find(":", i, true) local n = tonumber(s:sub(i + 1, j - 1)) return (s:sub(j + 1, j + n):gsub("\1", "|")), j + n + 1
+  if c == "s" then local j = s:find(":", i, true) local n = math.tointeger(tonumber(s:sub(i + 1, j - 1))) if not n or n < 0 or j + n > #s then error("not understood", 0) end return (s:sub(j + 1, j + n):gsub("\1", "|")), j + n + 1
   elseif c == "b" then return s:sub(i + 1, i + 1) == "1", i + 2 end
   local j = s:find("[;:]", i)
   local body = s:sub(i + 1, j - 1)
@@ -315,7 +326,9 @@ local function deser(s, i)
   elseif c == "t" then
     local t, k, x = {}, nil, nil
     i = j + 1
-    for _ = 1, tonumber(body) do k, i = deser(s, i) x, i = deser(s, i) if k ~= nil then t[k] = x end end
+    local n = tonumber(body)
+    if not n or n < 0 or n > #s then error("not understood", 0) end
+    for _ = 1, n do k, i = deser(s, i) x, i = deser(s, i) if k ~= nil then t[k] = x end end
     return t, i
   end
   return nil, j + 1
@@ -453,7 +466,7 @@ do
     if not s then return nil, sWhy end
     local t = {}
     for x in (s .. "|"):gmatch("([^|]*)|") do t[#t + 1] = x end
-    return table.concat(t, ",", 4, 13), bStill
+    return table.concat(t, ",", 4, 13), bStill, t[14]
   end
   -- that movement given to a composite of this game, wherever its frame stands
   HD.applyMove = function(comp, a, i)
@@ -536,6 +549,7 @@ end
 HD.nCkpt = 0
 HD.hold = function(s, n0)
   local t = { s = s, n = n0 }
+  if HD.nCkpt ~= n0 then HD.held() HD.send(s .. "|1") return end   -- (its step is marked already)
   HD.held() HD.tHeld = t
   MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     local n = 0
@@ -549,10 +563,16 @@ HD.held = function()
 end
 -- The track editor of this player, open on the ride another one changes (or on any, sKey nil): it keeps pieces that are about to
 -- go. It is closed as the game closes it when its ride is gone.
+-- False when it stays open: the change must not be made then.
 HD.leaveTrack = function(sKey)
+  local okL, b = pcall(HD.leaveTrack0, sKey)
+  if not okL then L("the track editor could not be closed: " .. tostring(b)) end
+  return okL and b
+end
+HD.leaveTrack0 = function(sKey)
   local BU = require("Editors.Shared.BaseUIMode")
   local e = sKey and MPZ.SetSync.RideAt(sKey)
-  if sKey and not e then return end
+  if sKey and not e then return true end
   local function open()
     for _, B in ipairs({ BU, require("Editors.Shared.BaseEditMode") }) do
       local ok, tr = pcall(function()
@@ -561,23 +581,50 @@ HD.leaveTrack = function(sKey)
         return type(t) == "table" and rawget(t, "track")
       end)
       if ok and tr then local okE, n = pcall(api.track.GetTrackEntity, tr) if not e or okE and n == e then return true end end
+      -- (the tool of the ways in and out holds a station: EntranceExitPlacementMode)
+      local okG, nSt = pcall(function()
+        local m = api.world.GetWorldAPIs().ModeHelperComponent:GetCurrentMode(B.GetModeHelperEntity())
+        return type(m) == "table" and rawget(m, "rideStationEntity")
+      end)
+      if okG and nSt then
+        if not e then return true end
+        for _, x in pairs(api.world.GetWorldAPIs().rides:GetStationsForRide(e) or {}) do if x == nSt then return true end end
+      end
     end
   end
-  if not open() then return end
+  if not open() then return true end
   L("the track editor is closed: another player changes this ride")
   BU.SetNewMode("Select")
   local n = 0
   while open() and n < 600 do n = n + 1 coroutine.yield() end
+  return not open()
 end
 -- once a change of a track is done, what the whole track looks like: a game where it came out otherwise says so
+-- (HD.nRide: changes of rides so far, whoever made them, and undos; HD.nRideMine: those of this player)
+HD.nRide, HD.nRideMine, HD.nRideDone, HD.nRideStep = 0, 0, 0, 0   -- (nRideDone: undos left out; nRideStep: what it was at the last step)
+HD.rideDone = function() HD.nRide, HD.nRideDone = HD.nRide + 1, HD.nRideDone + 1 end
+-- does the last step for undo hold a change of a ride? (a step this mod did not see: maybe)
+HD.undoRide = function()
+  local ok, t = pcall(api.undo.GetCheckpointData)
+  return not (ok and type(t) == "table" and rawget(t, "nMpzRide") == 0)
+end
 HD.trackLater = function(track)
   return function()
     -- (read now: a moment later the track editor shows the next piece already)
     local okN, sNow = pcall(MPZ.TrackMsg.Print, track)
+    local nAt, nMineAt = HD.nRide, HD.nRideMine
     MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       local n = 0
       while (MPZ.Coop.bBusy or api.undo.IsBusy() or MPZ.bFrozen) and n < 900 do n = n + 1 if api.task.YieldFrame() or bStop then return end end
       for _ = 1, 4 do if api.task.YieldFrame() or bStop then return end end
+      -- What was read is no longer what the others have once something else was done to a ride: a later change of this player
+      -- tells its own; after an undo, or a change of another player, it is read again, unless a tool shows its next piece.
+      if HD.nRideMine ~= nMineAt then return end
+      if HD.nRide ~= nAt then
+        if tUndoPrev.IsPreviewingChangeList() then return end
+        okN, sNow = pcall(MPZ.TrackMsg.Print, track)
+        if not okN then return end   -- (the ride is gone)
+      end
       local ok, s = pcall(function()
         local e = api.track.GetTrackEntity(track)
         return e and "RPRINT|" .. assert(MPZ.SetSync.RideKey(e), "no station") .. "|" .. (okN and sNow or error(sNow)) .. "|" .. MPZ.TrackMsg.Way(e)
@@ -675,8 +722,34 @@ HD.style = function()
 end
 -- the tool of this game given such a style, as the pipette of the path tool does (PathEditUIMode._SetValuesFromVolume). True when
 -- it then holds just that one.
+-- the names of a style that the game knows (its own database of paths), in small letters
+HD.pathNames = function()
+  if HD.tPathNames then return HD.tPathNames end
+  local D, t = api.database, { dummy = true }
+  local function q(sQ, x)
+    local p = D.GetPreparedStatementInstance("Paths", sQ)
+    if x then D.BindParameter(p, 1, x) end
+    D.BindComplete(p) D.Step(p)
+    local r = D.GetAllResults(p) or {}
+    for _, l in ipairs(r) do for _, v in pairs(l) do if type(v) == "string" then t[v:lower()] = true end end end
+    return r
+  end
+  for _, x in ipairs(q("GetRenderCategories")) do q("GetEdgeUIDataForRenderCategory", x[1]) q("GetSupportUIDataForRenderCategory", x[1]) end
+  for _, x in ipairs(q("GetPathCategories")) do q("GetPathUIDataForPathCategory", x[1]) end
+  t.glasstunnelpublicpath = true
+  HD.tPathNames = t
+  return t
+end
 HD.setStyle = function(s)
+  if #s > 20000 then return false end
   local t = deser(s, 1)
+  do
+    local tN, D, S = HD.pathNames(), type(t) == "table" and t.D, type(t) == "table" and t.S
+    for _, v in pairs({ type(t) == "table" and t.T, type(t) == "table" and t.E, type(S) == "table" and S.sRenderType, type(S) == "table" and S.sSupportType,
+      type(S) == "table" and S.sSideType, type(D) == "table" and D.sRailingOverrideType }) do
+      if v and (type(v) ~= "string" or not (tN[v:lower()] or tN[(v:lower():gsub("_thin$", ""))])) then L("a style with a name this game does not have: " .. tostring(v):sub(1, 60)) return false end
+    end
+  end
   if type(t) ~= "table" or type(t.T) ~= "string" or type(t.S) ~= "table" or type(t.S.sRenderType) ~= "string" then return false end
   vol:SetVCOutlineType(t.T)
   if vol:GetVCOutlineType() ~= t.T then return false end
@@ -1533,6 +1606,7 @@ do
 end
 rawset(undo, "CommitPreview", function(pt, ...)
   if not bRemote then
+    if HD.tHeld then HD.held() end   -- (another change comes: the step marked after it is not the one of the gate)
     local nSent0, nLost0 = tStats.nSent, tStats.nLost or 0
     MPZ.bInCommit = true
     HD.nCommits = HD.nCommits + 1
@@ -1544,14 +1618,15 @@ rawset(undo, "CommitPreview", function(pt, ...)
         out(tLake[pt]) return
       end
       if not rec then L(tPost[pt] and "commit of what the game adds after a placement (the other games make their own)" or "commit of unknown change list") return end
+      if rec.tTrack then HD.rideDone() HD.nRideMine = HD.nRideMine + 1 end
       -- the tools that work on a selection hold the ride in a composite: moved, removed with it (demolition), or given a colour
       if rec.tTrack and rec.tTrack.sKind == "RIDEMOVE" and not rec.tTrack.sBad then
         local tT = rec.tTrack
         if tDestroyed[tT.comp] then tT.sKind = "RIDEDEL"
         else
-          local okM, sM, x = pcall(HD.rideMove, tT.comp)
+          local okM, sM, x, sAct = pcall(HD.rideMove, tT.comp)
           if okM and sM and x == true then rec.tTrack = nil   -- (nothing moved: said below that nothing is known in it)
-          elseif okM and sM then tT.sMove = sM
+          elseif okM and sM then tT.sMove, tT.sAct = sM, sAct
           else tT.sBad = "movement: " .. tostring(okM and x or sM) end
         end
       end
@@ -1559,7 +1634,7 @@ rawset(undo, "CommitPreview", function(pt, ...)
         and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps + #rec.tVolDel + #rec.tOutlines + #rec.tSplines == 0 then
         local tT = rec.tTrack
         if MPZ.TrackMsg.tAfter[tT.sKind] and not tT.sBad then
-          if tT.comp then tT.sAt = xform(tT.comp) end
+          if tT.comp then tT.sAt = xform(tT.comp) tT.sAct = tostring(tTerAct[tT.comp] or "") end
           fnAfterCommit = function()
             local okT, sMsg, sWhy = pcall(MPZ.TrackMsg.Text, tT, rec)
             if okT and sMsg and #sMsg < 200000 then out(sMsg) HD.trackLater(tT.track)()
@@ -1580,7 +1655,15 @@ rawset(undo, "CommitPreview", function(pt, ...)
         end
         tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a track: " .. tostring(okT and sWhy or sMsg)) return
       end
-      if rec.tTrack then tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a ride changed with something else") end
+      -- a ride moved in the same selection as parts or pieces of path goes in their message: one change there as here
+      local sRideItem
+      if rec.tTrack and rec.tTrack.sKind == "RIDEMOVE" and rec.tTrack.sMove and not rec.tTrack.sBad and not rec.tTrains and not rec.nFlat and not rec.bcl
+        and not fnAfterCommit and not rec.tBlueprint and not rec.tHandles and not rec.tStamp and #rec.tObjs + #rec.tChunks > 0
+        and #rec.tDel + #rec.tTerOps + #rec.tVolDel + #rec.tOutlines + #rec.tSplines == 0 then
+        sRideItem = "RIDE\29" .. rec.tTrack.sKey .. "\29" .. rec.tTrack.sMove .. "\29" .. tostring(rec.tTrack.sAct or "")
+        for _, c in ipairs(rec.tChunks) do if tDestroyed[c.comp] then sRideItem = nil end end
+      end
+      if rec.tTrack and not sRideItem then tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a ride changed with something else") end
       if rec.tTrains and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps == 0 and not fnAfterCommit then   -- (one change here, one there)
         local t = {}
         for _, sK in ipairs({ "N", "S" }) do if rec.tTrains[sK] then t[#t + 1] = sK .. "|" .. rec.tTrains[sK] end end
@@ -1662,7 +1745,7 @@ rawset(undo, "CommitPreview", function(pt, ...)
       end
       L("commit objs=" .. #rec.tObjs .. " del=" .. #rec.tDel .. " splines=" .. #rec.tSplines .. " bp=" .. tostring(rec.tBlueprint ~= nil))
       -- a ride in a selection that was moved (a ride alone, or a colour given to a selection, are left as they were)
-      if rec.tRideAt and (#rec.tObjs > 0 or #rec.tChunks > 0) then
+      if rec.tRideAt and not sRideItem and (#rec.tObjs > 0 or #rec.tChunks > 0) then
         local okR, sNow = pcall(xform, rec.tRideAt[1])
         if not okR or sNow ~= rec.tRideAt[2] then rec.bRide = true end
       end
@@ -1702,7 +1785,8 @@ rawset(undo, "CommitPreview", function(pt, ...)
           if nT == nil and rec.comp ~= nil then nT = tTerAct[rec.comp] end
           t[#t + 1] = (s .. "|" .. xform(p.obj) .. partText(p) .. (nT ~= nil and ("|T" .. tostring(nT)) or "")):gsub("|", "\29")
         end
-        if not bAll then L("path chunks moved with a part the others do not know: not described")
+        if sRideItem then t[#t + 1] = sRideItem end
+        if not bAll or sRideItem and bChunkStill then L("path chunks moved with a part the others do not know: not described")
         elseif bChunkStill then
           -- nothing moved (a colour given to a selection): the parts go as ever, the paths are only looked at
           rec.bChunksSent = true
@@ -1713,10 +1797,14 @@ rawset(undo, "CommitPreview", function(pt, ...)
           out(sChunkMsg .. "|" .. table.concat(t, "\30"))
           L("commit of path chunk(s) moved" .. (bMixed and (" with " .. #t .. " part(s)") or "") .. ", checked around " .. tostring(sChunkPts))
           fnAfterCommit = HD.printLater(sChunkPts)
+          if sRideItem then
+            local fnP, fnT = fnAfterCommit, HD.trackLater(rec.tTrack.track)
+            fnAfterCommit = function() fnP() fnT() end
+          end
         end
       end
       if bMixed then   -- (sent above)
-      elseif #rec.tObjs > 1 then   -- together, so that one undo takes them all back there as here
+      elseif #rec.tObjs > 1 or sRideItem and #rec.tObjs > 0 then   -- together, so that one undo takes them all back there as here
         local t = {}
         for _, p in ipairs(rec.tObjs) do
           local id = p.obj:GetPlacementPartID()
@@ -1725,6 +1813,7 @@ rawset(undo, "CommitPreview", function(pt, ...)
           if nT == nil and rec.comp ~= nil then nT = tTerAct[rec.comp] end
           t[#t + 1] = (s .. "|" .. xform(p.obj) .. partText(p) .. (nT ~= nil and ("|T" .. tostring(nT)) or "")):gsub("|", "\29")
         end
+        if sRideItem then t[#t + 1] = sRideItem fnAfterCommit = HD.trackLater(rec.tTrack.track) end
         MPZ.sLastParts = table.concat(t, "\30")   -- (tests read it)
         out("PARTS|" .. MPZ.sLastParts)
       else for _, p in ipairs(rec.tObjs) do
@@ -1749,7 +1838,12 @@ rawset(undo, "CommitPreview", function(pt, ...)
         local okX, sX = pcall(xform, o.mo or o.comp)
         local okC, sC = pcall(xform, o.comp)
         L("outline commit mo=" .. tostring(okX and sX) .. " comp=" .. tostring(okC and sC))
-        out("OUTLINE|" .. o.sOutline .. "|" .. tostring(o.nClip) .. "|" .. tostring(o.nGround) .. "|" .. tostring(o.sStamp) .. "|" .. (okX and sX or sC) .. "|" .. tostring(terAct(o.comp, o.mo)))
+        out("OUTLINE|" .. o.sOutline .. "|" .. tostring(o.nClip) .. "|" .. tostring(o.nGround) .. "|" .. tostring(o.sStamp) .. "|" .. (okX and sX or sC) .. "|" .. tostring(terAct(o.comp, o.mo)) .. "|" .. (math.type(rec.nMagic) == "integer" and tostring(rec.nMagic) or ""))
+        -- (a hole cut in the paths: how they look around it afterwards is sent too)
+        if rec.nMagic ~= nil and rec.nMagic == vol.MagicMode_CutPaths then
+          local okP, sPts = pcall(HD.outPts, o.sOutline, okX and sX or sC)
+          if okP and sPts then fnAfterCommit = HD.printLater(sPts) else uncovered("a hole cut in a path, without a place to look at: " .. tostring(sPts)) end
+        end
       end
       for _, sp in ipairs(rec.tSplines) do
         out("PATH|" .. sp.sStart .. "|" .. v3(sp.obj:GetPosition()) .. "|" .. sp.sFlags .. "|" .. tostring(sp.sData) .. "|" .. tostring(sp.sOpts)
@@ -1822,6 +1916,10 @@ rawset(undo, "Checkpoint", function(...)
   if not bRemote and bTerOpen then bTerOpen = false out("CKPT") end
   if not bRemote then HD.nCkpt = HD.nCkpt + 1 if HD.tHeld then HD.held() end end
   nTerOpen = 0   -- (any step marked here, by this player or for another, closes what was open)
+  -- (what the game keeps with the step says whether a ride was changed in it: see HD.undoRide)
+  local tData = ...
+  if type(tData) == "table" then pcall(rawset, tData, "nMpzRide", HD.nRideDone ~= HD.nRideStep and 1 or 0) end
+  HD.nRideStep = HD.nRideDone
   return prevCheckpoint(...)
 end)
 -- Told to the others only when this game did it: with nothing left to undo (the game keeps 49 steps), Ctrl+Z does nothing here
@@ -1844,7 +1942,7 @@ local function undoRedo(sWhat, prev)
   local function go(...)
     if sWhat == "UNDO" and bTerOpen then bTerOpen = false out("CKPT") end
     local wt = prev(...)
-    if wt ~= nil then out(sWhat) MPZ.Coop.tFences = {} end
+    if wt ~= nil then HD.nRide = (HD.nRide or 0) + 1 out(sWhat) MPZ.Coop.tFences = {} end
     return wt
   end
   return function(...)
@@ -1983,13 +2081,44 @@ H.PLACE = function(a)
   if bOk then idsOf(nFrom)[id] = tonumber(a[2]) end
   return (bOk and "OK" or "REFUSED") .. "|PLACE|" .. a[2] .. "|" .. tostring(id)
 end
+-- the ground under a ride: what the tool of the sender asked (only what those tools ever ask: flatten, or nothing)
+HD.rideGround = function(comp, s)
+  local n = math.tointeger(tonumber(s))
+  if n and (n == ed.TerrainActionType_None or n == ed.TerrainActionType_PathJoinPartFlatten) then pcall(prevSetTerAct, ed, comp, n, true) end
+end
+-- The rides of a selection ("RIDE<29>ride<29>movement<29>terrain action" among its items): looked at before anything is built. nil: refused.
+HD.ridesOf = function(s)
+  local t = {}
+  for sItem in (tostring(s or "") .. "\30"):gmatch("(.-)\30") do
+    local sKey, sMove, sAct = sItem:match("^RIDE\29([^\29]*)\29([^\29]*)\29([^\29]*)$")
+    if sKey then
+      if #t > 0 or not MPZ.TrackMsg then return nil end   -- (the sender describes one ride at a time)
+      if not HD.leaveTrack(sKey) then return nil end
+      HD.rideDone()
+      local r = MPZ.TrackMsg.Take(sKey, sMove, { rigid = HD.rigid }, sAct)
+      if not r then return nil end
+      t[1] = r
+    end
+  end
+  return t
+end
+-- ... given to the change. The function puts them there again while it is shown (see trackmsg.lua, Move)
+HD.ridesIn = function(clh, t)
+  if #t == 0 then return nil end
+  local x = { move = api.track.MoveTrack, applyMove = HD.applyMove, ground = HD.rideGround }
+  local fn = MPZ.TrackMsg.Put(clh, t[1], x)
+  return fn
+end
 -- PARTS|item<30>item...   several PLACE and MOVE at once (their "|" written <29>), one change
 H.PARTS = function(a)
+  local tR = HD.ridesOf(a[2])
+  if not tR then return "REFUSED|PARTS|a ride this game does not have" end
   local clh, tok, t, tMap, nSkip = newHier(), api.entity.CreateRequestCompletionToken(), {}, {}, 0
   for sItem in ((a[2] or "") .. "\30"):gmatch("(.-)\30") do
     local b = {} for x in (sItem .. "\29"):gmatch("(.-)\29") do b[#b + 1] = x end
     if b[1] == "PLACE" and #b >= 13 and partName(b[3]) then t[#t + 1] = { a = b, n = 4, c = clh:CreateNewPart(b[3], tok) }
     elseif b[1] == "MOVE" and #b >= 12 and PL:GetPartResourceName(tonumber(b[2]) or 0) then t[#t + 1] = { a = b, n = 3, c = clh:EditExistingPart(tonumber(b[2]), 0, tok) }
+    elseif b[1] == "RIDE" then   -- (below)
     else nSkip = nSkip + 1 end
   end
   if #t == 0 then return "REFUSED|PARTS|nothing" end
@@ -2002,7 +2131,8 @@ H.PARTS = function(a)
     if x.a[x.n + 11] and MPZ.PartSet then MPZ.PartSet.Apply(obj, x.a[x.n + 10], x.a[x.n + 11]) end
     if x.a[1] == "PLACE" then tMap[#tMap + 1] = { tonumber(x.a[2]), obj:GetPlacementPartID() } end
   end
-  local bOk, r = commit(clh, vPos), {}
+  local fnRide = HD.ridesIn(clh, tR)
+  local bOk, r = commit(clh, vPos, fnRide and function() for _ = 1, 20 do fnRide() coroutine.yield() end return true end), {}
   for i, m in ipairs(tMap) do if bOk and m[1] then idsOf(nFrom)[m[2]] = m[1] end r[i] = tostring(m[1]) .. ":" .. tostring(m[2]) end
   if nSkip > 0 then L("PARTS: " .. nSkip .. " unknown here") end
   return (bOk and "OK" or "REFUSED") .. "|PARTS|" .. table.concat(r, ",")
@@ -2153,7 +2283,7 @@ end
 local function pv(s) local x, y, z = s:match("([^,]+),([^,]+),([^,]+)") return Vector3:new(tonumber(x), tonumber(y), tonumber(z)) end
 local function decList(s) local r, n = {}, 0 for part in (s .. "~"):gmatch("(.-)~") do n = n + 1 r[n] = dec(part) end return r, n end
 -- preview + commit for hierarchies that modify volumes (paths, blueprints): the Lua side must feed the approx result back
-local function commitVol(clh, tCheckpoint)
+local function commitVol(clh, tCheckpoint, fnEach)   -- (fnEach: done at each frame while it is shown, twenty at least)
   local puppets = api.world.GetWorldAPIs().scenery_puppets
   acquire()
   local cl = clh:GetFullUndoChangeList()
@@ -2163,9 +2293,10 @@ local function commitVol(clh, tCheckpoint)
   local bApprox
   for i = 1, 300 do
     wait(function() return not puppets:HasPartsRequiringUpdate() end)
+    if fnEach then fnEach() end
     bApprox = api.undo.CanCommitPreviewApprox(pt)
     if bApprox ~= nil then clh:SetCanCommitResultModifyVolumes(bApprox) end
-    if bApprox then break end
+    if bApprox and (not fnEach or i >= 20) then break end
     coroutine.yield()
   end
   clh:BeginVolumeModificationsBlock()
@@ -2289,10 +2420,12 @@ H.CHUNKS = function(a)
       local b = {} for x in (sItem .. "\29"):gmatch("(.-)\29") do b[#b + 1] = x end
       if b[1] == "PLACE" and #b >= 13 and partName(b[3]) then tP[#tP + 1] = { a = b, n = 4 }
       elseif b[1] == "MOVE" and #b >= 12 and PL:GetPartResourceName(tonumber(b[2]) or 0) then tP[#tP + 1] = { a = b, n = 3 }
-      else return "REFUSED|CHUNKS|a part of the selection is unknown here" end
+      elseif b[1] ~= "RIDE" then return "REFUSED|CHUNKS|a part of the selection is unknown here" end
       if #tP > 2000 then return "REFUSED|CHUNKS|too many parts" end
     end
   end
+  local tR = HD.ridesOf(a[15])
+  if not tR then return "REFUSED|CHUNKS|a ride this game does not have" end
   acquire()   -- (the tool this player holds is put aside before anything is built)
   -- (the hierarchy of the tool that moves a selection: SingleFeatureUndoablePlacementModeBase.PreviewMove)
   local clh = newHier()
@@ -2319,8 +2452,9 @@ H.CHUNKS = function(a)
   for _, id in ipairs(ids) do clh:AddVolumeChunkToCompositeObject(comp, id, a[3] == "1", false) end
   if nAct then volTerrain(comp, nAct) end
   setXform(comp, a, 4)
+  local fnRide = HD.ridesIn(clh, tR)
   clh:EndVolumeModificationsBlock()
-  local ok, why = commitVol(clh, #tP == 0 and {})
+  local ok, why = commitVol(clh, #tP == 0 and {}, fnRide)
   if not ok then return "REFUSED|CHUNKS|" .. #ids .. "|" .. tostring(why) end
   if #tP == 0 then return "OK|CHUNKS|" .. #ids end
   postOps(clh)
@@ -2357,6 +2491,10 @@ H.OUTLINE = function(a)
   comp:AlignCompositeRotation()
   local vPos = setXform(mo or comp, a, 6)
   volTerrain(comp, a[16])
+  if a[17] and a[17] ~= "" then
+    local nMagic = math.tointeger(tonumber(a[17]))
+    if nMagic == vol.MagicMode_CutPaths or nMagic == vol.MagicMode_Standard then clh:SetMagicModeModifyVolumes(nMagic) end
+  end
   clh:EndVolumeModificationsBlock()
   clh:SetCashPos(vPos)
   local ok, why = commitVol(clh, {})
@@ -2448,6 +2586,17 @@ HD.lakesLater = function()
       else L("lakes not described: " .. tostring(sV)) uncovered("lakes this game could not describe to the others") end
     end)
   end
+end
+-- the middle of an outline once put in place ("x|y|z|forward|up|scale", as xform writes it), to look at the paths there
+HD.outPts = function(sOutline, sX)
+  local o, a, x, y, z = deser(sOutline, 1), {}, 0, 0, 0
+  for s in (sX .. "|"):gmatch("([^|]*)|") do a[#a + 1] = tonumber(s) end
+  for _, p in ipairs(o) do x, y, z = x + p.vPos:GetX() / #o, y + p.vPos:GetY() / #o, z + p.vPos:GetZ() / #o end
+  local F, U, k = { a[4], a[5], a[6] }, { a[7], a[8], a[9] }, a[10] or 1
+  local S = { U[2] * F[3] - U[3] * F[2], U[3] * F[1] - U[1] * F[3], U[1] * F[2] - U[2] * F[1] }
+  local r = {}
+  for i = 1, 3 do r[i] = f9(a[i] + k * (S[i] * x + U[i] * y + F[i] * z)) end
+  return table.concat(r, ",")
 end
 HD.printLater = function(sPts)
   return function()
@@ -2552,6 +2701,12 @@ H.HANDLES = function(a)
   end
   -- (the paint brush: with the style of the sender, then this player has their own again)
   local sMine
+  -- (also done by Uninstall, when the session ends before this change does. What the player chose meanwhile is left)
+  HD.fnBack = function()
+    HD.fnBack = nil
+    if sMine and sMine ~= a[15] and (sBad or HD.style() == a[15]) then local okB, b = pcall(HD.setStyle, sMine) if not okB or not b then L("path tool: its style is not quite what it was: " .. tostring(b)) end end
+    for k, x in pairs(tBack) do pcall(function() if vol["GetVC" .. k](vol) == x.new then vol["SetVC" .. k](vol, x.old) end end) end
+  end
   if not sBad and a[15] and a[15] ~= "" then
     local okM, s = pcall(HD.style)
     if not okM then sBad = "style: " .. tostring(s)
@@ -2563,8 +2718,7 @@ H.HANDLES = function(a)
   end
   local ok, r = true, nil
   if not sBad then ok, r = pcall(handlesDo, a, sKind, tonumber(sN), sRest) end
-  if sMine and sMine ~= a[15] then local okB, b = pcall(HD.setStyle, sMine) if not okB or not b then L("path tool: its style is not quite what it was: " .. tostring(b)) end end
-  for k, x in pairs(tBack) do pcall(function() if vol["GetVC" .. k](vol) == x.new then vol["SetVC" .. k](vol, x.old) end end) end
+  if HD.fnBack then local okB, eB = pcall(HD.fnBack) if not okB then L("path tool: " .. tostring(eB)) end end
   if sBad then return "REFUSED|HANDLES|setting " .. sBad:sub(1, 60) end
   if not ok then error(r, 0) end
   return r
@@ -3173,14 +3327,15 @@ end
 for sK, sF in pairs({ TRACK = "Track", RIDE = "Ride", RIDEDEL = "Remove", RIDEMOVE = "Move", GATE = "Gate", RIDECOL = "Colour", RPRINT = "Same" }) do
   H[sK] = function(a)
     if not MPZ.TrackMsg then return "REFUSED|" .. sK .. "|no track module" end
-    if sK == "TRACK" or sK == "RIDEDEL" or sK == "RIDEMOVE" then HD.leaveTrack(tostring(a[2])) end
+    if (sK == "TRACK" or sK == "RIDEDEL" or sK == "RIDEMOVE") and not HD.leaveTrack(tostring(a[2])) then return "REFUSED|" .. sK .. "|a tool holds this ride" end
+    if sK ~= "RPRINT" then HD.rideDone() end
     acquire() wait(idle) strokeEnd()
     if sK == "RPRINT" then for _ = 1, 4 do coroutine.yield() end wait(idle) end
-    return MPZ.TrackMsg[sF](a, { newHier = newHier, commit = commit, setXform = setXform, rigid = HD.rigid, wait = wait, move = api.track.MoveTrack, applyMove = HD.applyMove })
+    return MPZ.TrackMsg[sF](a, { newHier = newHier, commit = commit, setXform = setXform, rigid = HD.rigid, wait = wait, move = api.track.MoveTrack, applyMove = HD.applyMove, ground = HD.rideGround })
   end
 end
-H.UNDO = function() HD.leaveTrack() acquire() wait(idle) strokeEnd() if not api.undo.CanUndo() then return "REFUSED|UNDO" end local t = prevUndo() if t == nil then return "REFUSED|UNDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|UNDO" end
-H.REDO = function() HD.leaveTrack() acquire() wait(idle) strokeEnd() if not api.undo.CanRedo() then return "REFUSED|REDO" end local t = prevRedo() if t == nil then return "REFUSED|REDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|REDO" end
+H.UNDO = function() if HD.undoRide() and not HD.leaveTrack() then return "REFUSED|UNDO" end HD.nRide = HD.nRide + 1 acquire() wait(idle) strokeEnd() if not api.undo.CanUndo() then return "REFUSED|UNDO" end local t = prevUndo() if t == nil then return "REFUSED|UNDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|UNDO" end
+H.REDO = function() if not HD.leaveTrack() then return "REFUSED|REDO" end HD.nRide = HD.nRide + 1 acquire() wait(idle) strokeEnd() if not api.undo.CanRedo() then return "REFUSED|REDO" end local t = prevRedo() if t == nil then return "REFUSED|REDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|REDO" end
 H.PING = function(a) return "PONG|" .. tostring(a[2]) end
 local function readFrame(n)
   local t = {}
@@ -3333,7 +3488,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
                 if not okS or not bSame or tostring(nMine) ~= tostring(sLakes) then uncovered("the ground or the water of a blueprint is not the same in the other game") end
               end)
             end
-            if a[1] == "REFUSED" and (a[2] == "UNDO" or a[2] == "REDO") then uncovered("an undo the other game could not do") end
+            if (a[1] == "REFUSED" or a[1] == "ERROR") and (a[2] == "UNDO" or a[2] == "REDO") then uncovered("an undo the other game could not do") end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TERRAIN" or a[2] == "LAKE" or a[2] == "STAMP") then uncovered("ground or water the other game could not change: " .. s:sub(1, 80)) end
             -- (not CloseAttraction: the tool that has just placed a ride closes its station before the others have it)
             if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "SET" and HD.tRideSet[a[3]] then uncovered("a setting of a ride the other game could not change: " .. s:sub(1, 80)) end
@@ -3412,6 +3567,8 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
 end)
 MPZ.Coop.Forget = function(k) HD.tPlus[k] = nil tMapped[k] = nil tQueue[k] = nil tPend[k] = nil tPeerIdOf[k] = nil tBpMineOf[k] = nil tBpTheirsOf[k] = nil end
 MPZ.Coop.Uninstall = function()
+  if HD.tHeld then pcall(HD.held) end
+  if HD.fnBack then pcall(HD.fnBack) end   -- (the style lent to the path tool for the change of another player)
   bStop = true
   -- (for the session that follows, or for link.lua before a load: the open tool's preview, by both its names)
   if tLoc and tLoc.bLost and tLoc.ptReal and (not tLoc.wtPrev or tUndoPrev.IsOperationComplete(tLoc.wtPrev)) then   -- (its tool is closed: nobody else will)

@@ -292,8 +292,8 @@ function M.Text(t, rec)
     return "TRACK|" .. t.sKey .. "|" .. table.concat(r, "^")
   elseif t.sKind == "RIDECOL" then return "RIDECOL|" .. t.sKey .. "|" .. t.ops[1][1]
   elseif t.sKind == "RIDEDEL" then return "RIDEDEL|" .. t.sKey
-  elseif t.sKind == "RIDEMOVE" then return t.sMove and "RIDEMOVE|" .. t.sKey .. "|" .. t.sMove, "movement"
-  elseif t.sKind == "RIDE" then return "RIDE|" .. t.sType .. "|" .. t.sAt:gsub("|", ",") .. "|" .. M.Pieces(K.CreateSelectionOfWholeTrack(t.track)) end
+  elseif t.sKind == "RIDEMOVE" then return t.sMove and "RIDEMOVE|" .. t.sKey .. "|" .. t.sMove .. "|" .. tostring(t.sAct or ""), "movement"
+  elseif t.sKind == "RIDE" then return "RIDE|" .. t.sType .. "|" .. t.sAt:gsub("|", ",") .. "|" .. M.Pieces(K.CreateSelectionOfWholeTrack(t.track)) .. "|" .. tostring(t.sAct or "") end
   return nil, "kind"
 end
 -- Received. x = what coop.lua lends: newHier, commit, setXform, rigid, wait.
@@ -369,19 +369,31 @@ function M.Ride(a, x)
   local comp = clh:CreateCompositeObject({})
   K.AddAndMoveTrack(clh, comp, track)
   local vPos = x.setXform(comp, tX, 1)
+  if x.ground then x.ground(comp, a[5]) end
   return (x.commit(clh, vPos) and "OK" or "REFUSED") .. "|RIDE"
 end
-function M.Move(a, x)
-  local e = MPZ.SetSync.RideAt(tostring(a[2]))
+-- a ride and the movement another player gave it, looked at first; then put in a change of this game
+function M.Take(sKey, sMove, x, sAct)
+  local e = MPZ.SetSync.RideAt(tostring(sKey))
   local track = e and K.GetTrackHolder(e)
-  if not track then return "REFUSED|RIDEMOVE|no such ride" end
+  if not track then return nil, "no such ride" end
   local tX = {}
-  for s in (tostring(a[3]) .. ","):gmatch("([^,]*),") do tX[#tX + 1] = s end
-  if not x.rigid(tX, 1) then return "REFUSED|RIDEMOVE|place" end
-  local clh = x.newHier()
+  for s in (tostring(sMove) .. ","):gmatch("([^,]*),") do tX[#tX + 1] = s end
+  if not x.rigid(tX, 1) then return nil, "place" end
+  return { track = track, tX = tX, sAct = sAct }
+end
+function M.Put(clh, t, x)
   local comp = clh:CreateCompositeObject({})
-  x.move(clh, comp, track)
-  local vPos, fnAgain = x.applyMove(comp, tX, 1)   -- (the message holds the movement, not a place)
+  x.move(clh, comp, t.track)
+  local vPos, fnAgain = x.applyMove(comp, t.tX, 1)   -- (the message holds the movement, not a place)
+  if x.ground then x.ground(comp, t.sAct) end
+  return fnAgain, vPos
+end
+function M.Move(a, x)
+  local t, sWhy = M.Take(a[2], a[3], x, a[4])
+  if not t then return "REFUSED|RIDEMOVE|" .. sWhy end
+  local clh = x.newHier()
+  local fnAgain, vPos = M.Put(clh, t, x)
   -- (put there again for a few frames once shown, as the tool does: a ride that turns was "obstructed" by itself otherwise)
   local function shown() for _ = 1, 20 do if fnAgain then fnAgain() end coroutine.yield() end return true end
   return (x.commit(clh, vPos, shown) and "OK" or "REFUSED") .. "|RIDEMOVE"
@@ -452,20 +464,22 @@ function M.Gate(a, x)
   local tok = sK == "N" and S:AddEntranceExit(clh:GetFullUndoChangeList(), st, i) or S:MoveEntranceExit(clh:GetFullUndoChangeList(), st, i)
   local join = V:CreateMoveObjectPlatformGateJoin(clh, nGroup, i, sK == "M")
   V:SetPlatformGateJoinRaycastToGround(join, true)
-  -- (the place is given while the change is being previewed, as the tool does)
+  -- The place is given before the change is shown, and nothing moves after that. The tool gives it at every frame from the
+  -- game's own edit mode; done from a task as here, the game stopped while drawing, twice on the faster PC (25/12/2026), as it
+  -- did with paths moved while they were shown (24/12/2026).
   local ride = W.transform:CalculateWorldTransform(e)
   local bFound
+  local function put()
+    clh:BeginVolumeModificationsBlock()
+    join:SetPosition(Vector3:new(px, py, pz), {})
+    bFound = V:GetPlatformGateJoinSuccess(join)
+    if bFound then W.editors:UpdatePreviewTransform(tok, ride:ToLocal(join:GetTransform())) end
+    clh:EndVolumeModificationsBlock()
+  end
+  if not MPZ.bGateOld then put() end   -- (bGateOld: tests, to compare)
   local ok = x.commit(clh, Vector3:new(px, py, pz), function()
-    -- (over a few frames, as the tool: a game stopped while drawing just after a gate had been shown and committed at once)
-    for _ = 1, 8 do
-      clh:BeginVolumeModificationsBlock()
-      join:SetPosition(Vector3:new(px, py, pz), {})
-      bFound = V:GetPlatformGateJoinSuccess(join)
-      if bFound then W.editors:UpdatePreviewTransform(tok, ride:ToLocal(join:GetTransform())) end
-      clh:EndVolumeModificationsBlock()
-      coroutine.yield()
-    end
-    if bFound then clh:SetPerformTerrainModificationsModifyVolumes(true) end
+    for _ = 1, 8 do if MPZ.bGateOld then put() end coroutine.yield() end
+    if bFound then clh:BeginVolumeModificationsBlock() clh:SetPerformTerrainModificationsModifyVolumes(true) clh:EndVolumeModificationsBlock() end
     return bFound
   end, a[7] == "0")
   return (ok and "OK" or "REFUSED") .. "|GATE|" .. sK .. (bFound and "" or "|no place on the platform")
