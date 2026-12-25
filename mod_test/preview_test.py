@@ -76,7 +76,9 @@ function session()
     end
     return nil
   end
-  STOP = function() bStop = true """ + (m.group(0).strip() if m else '') + """ end
+  STOP = function() bStop = true """ + (m.group(0).strip() if m else '') + """ if HD.peerLeft then HD.peerLeft() end end
+  -- (another player's action stopped between its preview and its commit)
+  HALF = function() local co = coroutine.create(function() acquire() prevPreview("peer") coroutine.yield() end) bRemote = true local ok, e = coroutine.resume(co) bRemote = false if not ok then error(e) end end
 end
 """)
 g = L.globals(); ok = n = 0
@@ -261,4 +263,15 @@ for how in ('on its own', 'a peer action arrives'):
     check('a tool closed while its preview is being made, %s: closed once made' % how, a == (0, False) and lua('EARLY') == 0 and lua('STALE') == 0 and lua('OPEN') is None and lua('undo.IsOperationComplete(WC)') is True, (a, lua('EARLY'), lua('STALE'), lua('OPEN')))
 modes(); L.execute('W1, P1 = undo.PreviewChangeList("T")'); g.HOLD(True); g.HOLD(False); L.execute('MAKING = 5 undo.CancelPreview(P1) MODE = { "two" } W2, P2 = undo.PreviewChangeList("next")'); frames(12)
 check('... and another tool opened at once gets its own', lua('EARLY') == 0 and lua('undo.IsOperationComplete(W2)') is True and lua('undo.CanCommitPreview(P2)') is True, (lua('EARLY'), lua('OPEN')))
+# 18. the co-op is left between the preview and the commit of another player's action: its preview is closed, once it is made
+L.execute('api.task = { YieldFrame = function() coroutine.yield() end, Spawn = function(f) SP = coroutine.create(f) coroutine.resume(SP) end }')
+for making in (0, 5):
+    for hand in (False, True):
+        modes(); L.execute('SP = nil')
+        if hand: L.execute('W1, P1 = undo.PreviewChangeList("held")')
+        g.HALF(); a = lua('OPEN'); L.execute('MAKING = %d' % making); g.STOP(); L.execute('for k, f in pairs(MPZ.tUndoNil) do undo[k] = f end')
+        L.execute('for i = 1, 10 do if MAKING > 0 then MAKING = MAKING - 1 end if SP and coroutine.status(SP) ~= "dead" then assert(coroutine.resume(SP)) end end')
+        if hand: L.execute('undo.CancelPreview(P1)')
+        L.execute('W2, P2 = undo.PreviewChangeList("next")')
+        check('the co-op left in the middle of an action (%s, %s): its preview is closed, the next tool gets its own' % ('being made' if making else 'made', 'a tool in hand' if hand else 'no tool'), a is not None and lua('P2 ~= nil and OPEN == P2') and lua('EARLY') == 0 and lua('STALE') == 0, (a, lua('OPEN'), lua('EARLY'), lua('STALE')))
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

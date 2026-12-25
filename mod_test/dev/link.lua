@@ -108,7 +108,7 @@ M.DropWorld = function()
   local c = MPZ.Coop
   if MPZ.bCoop and c and c.Uninstall then pcall(c.Uninstall) end   -- (a session that failed half way through its start)
   if c then MPZ.Coop = { H = {}, N = c.N, tInject = {}, tStats = c.tStats, bStopped = true } c = nil end   -- (c: it would keep them itself)
-  MPZ.PartSet, MPZ.tPrevLeft = nil, nil
+  MPZ.PartSet, MPZ.tPrevLeft, MPZ.tPeerLeft = nil, nil, nil
   if M.tStopped and now() - M.tStopped > 1 then MPZ.tTasks = {} end   -- (all ended by then: they end at their next frame)
   global.collectgarbage() global.collectgarbage()   -- (twice: what a destroyed object held goes with the second)
   return true

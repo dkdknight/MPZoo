@@ -1063,7 +1063,38 @@ if MPZ.tPrevLeft then
     L("local tool: the preview it had before this session is known again")
   end
 end
+-- The preview an action of another player has open, until it is committed or cancelled. The co-op left just then abandoned that
+-- action half way, and its preview stayed open for ever: no tool got one any more, and the game stopped when the next one was
+-- taken in hand (two PCs, 25/12/2026, the host leaving during a series of edits). It is closed once it is made (never
+-- before, see acquire), by a task of its own: the session is over, or another has begun in the same zoo.
+HD.tPrev0 = { prevPreview, prevCommit }
+prevPreview = function(...)
+  local wt, pt = HD.tPrev0[1](...)
+  if bRemote and pt ~= nil then HD.tPeer = { wt = wt, pt = pt } end
+  return wt, pt
+end
+prevCommit = function(pt, ...)
+  if HD.tPeer and HD.tPeer.pt == pt then HD.tPeer = nil end
+  return HD.tPrev0[2](pt, ...)
+end
+HD.peerLeft = function()
+  local p, sW = HD.tPeer, HD.worldName()
+  HD.tPeer = nil
+  if not p or sW == "?" then return end
+  MPZ.tPeerLeft = p
+  local function over()
+    if MPZ.tPeerLeft ~= p or HD.worldName() ~= sW then return true end
+    if p.wt ~= nil and not tUndoPrev.IsOperationComplete(p.wt) then return false end
+    MPZ.tPeerLeft = nil
+    L("the preview of an action left half way is taken away")
+    HD.cancel(p.pt)
+    return true
+  end
+  if over() then return end
+  api.task.Spawn(function() for _ = 1, 1200 do if api.task.YieldFrame() or over() then return end end end)
+end
 HD.cancel = function(pt)
+  if HD.tPeer and HD.tPeer.pt == pt then HD.tPeer = nil end
   local wt = tUndoPrev.CancelPreview(pt)
   MPZ.tDead[pt] = true
   return wt
@@ -1205,7 +1236,7 @@ do
   end
 end
 rawset(undo, "CancelPreview", function(pt, ...)
-  if not bRemote then clearUncovered() end
+  if not bRemote then clearUncovered() elseif HD.tPeer and HD.tPeer.pt == pt then HD.tPeer = nil end
   local sl = not bRemote and tAlias[pt]
   if not sl then return tUndoPrev.CancelPreview(pt, ...) end
   tAlias[pt] = nil
@@ -1305,6 +1336,7 @@ local function release()
     if pt ~= nil and tLoc == sl then
       sl.ptReal = pt
       sl.wtPrev = wt
+      HD.tPeer = nil   -- (this one is the tool's)
       L("local tool: preview back after " .. n .. " frame(s)")
       if sl.bCommit then
         L("commit asked during a suspension: done now")
@@ -3144,10 +3176,11 @@ MPZ.Coop.Uninstall = function()
   MPZ.tPrevLeft = (tLoc and tLoc.ptReal ~= nil and tLoc.ptTool ~= nil and tLoc.ptReal ~= tLoc.ptTool)
     and { ptReal = tLoc.ptReal, ptTool = tLoc.ptTool, wtPrev = tLoc.wtPrev, sWorld = HD.worldName() } or nil
   if tLoc and tLoc.bTicket then tLoc.cl, tLoc.ptReal, tLoc.wtPrev = nil, nil, nil end   -- (a ticket still held by a tool must not keep anything of this zoo)
+  local okP, errP = pcall(HD.peerLeft) if not okP then L("preview left half way: " .. tostring(errP)) end
   if MPZ.PartSet then pcall(MPZ.PartSet.Uninstall) end
   rawset(ed, "CreateUndoOperationsHierarchy", prevCreate)
   if type(prevSetTerAct) == "function" then rawset(ed, "SetTerrainActionOnMoveObject", prevSetTerAct) end
-  rawset(undo, "PreviewChangeList", prevPreview) rawset(undo, "CommitPreview", prevCommit)
+  rawset(undo, "PreviewChangeList", HD.tPrev0[1]) rawset(undo, "CommitPreview", HD.tPrev0[2])
   rawset(ws, "LoadBlueprintFromFile", prevLoadBp)
   for k, f in pairs(tVolPrev) do if k:sub(1, 3) == "hb:" then rawset(api.world.GetWorldAPIs().habitatboundary, k:sub(4), f) elseif k:sub(1, 3) == "st:" then rawset(api.world.GetWorldAPIs().staff, k:sub(4), f) else rawset(vol, k, f) end end
   for k, f in pairs(tGtPrev) do rawset(gt, k, f) end
