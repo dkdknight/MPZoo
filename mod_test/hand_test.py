@@ -1,5 +1,5 @@
 """A path that exists, changed with the game's path editing tools: an edge moved, an edge cut and pulled out, the end extended,
-a stretch erased with the brush (the rounding of corners is not redone by the others yet: the zoo is sent, as before). Each game finds the handles of its own path
+a stretch erased with the brush, its corners rounded with the brush and by hand. Each game finds the handles of its own path
 under the sender's ray or brush; the paths must come out the same in both games, with undo and redo, without the zoo being
 sent again. Then the safety net: the two games made different on purpose, the next change is noticed and the zoo is shared.
     python hand_test.py [pc that plays] [x] [z]"""
@@ -9,7 +9,7 @@ from path2_test import path
 def grid(pc, box, step=1.0):
     """rows of cells: '.' or (height, name of the covering). From 0.5 m up the rays stand 7 cm off the round numbers the tests
     build on: a ray on the very edge of a path hits in one game and misses in the other (their paths are 0.03 mm apart)"""
-    if step >= 0.5: box = (box[0] + 0.07, box[1] + 0.07, box[2] + 0.07, box[3] + 0.07)
+    if step >= 0.2: box = (box[0] + 0.07, box[1] + 0.07, box[2] + 0.07, box[3] + 0.07)
     r = lua(pc, "MPZ.tVp={x0=%s,z0=%s,x1=%s,z1=%s,nStep=%s,y=10} return dofile('%sq_vp.lua')" % (box[0], box[1], box[2], box[3], step, D), 8)[0]
     if '#' not in r: return r
     body, names = r.rsplit('#', 1); names = names.split(',')
@@ -65,7 +65,9 @@ if __name__ == '__main__':
     OPS = (('an edge moved', "sType='SurfaceAndMoveEdge',x=%s,y=6,z=%s,mz=1.5" % (x - 5.7, zhi - 0.4), BOX, 1.0),
            ('an edge cut and pulled out', "sType='SurfaceAndSplitEdge',x=%s,y=6,z=%s,mz=-2" % (x + 4.3, zlo + 0.2), BOX, 0.5),
            ('the end extended', "sType='Expand',x=%s,y=6,z=%s,mx=4" % (xhi - 0.6, z), BOX, 1.0),
-           ('a stretch erased with the brush', "sType='DeletePaths',tPts={{%s,2.2,%s},{%s,2.2,%s}},nRadius=1,nHeight=3" % (x + 9, z, x + 10, z), BOX, 1.0))
+           ('a stretch erased with the brush', "sType='DeletePaths',tPts={{%s,2.2,%s},{%s,2.2,%s}},nRadius=1,nHeight=3" % (x + 9, z, x + 10, z), BOX, 1.0),
+           ('a corner rounded with the brush', "sType='RoundingPresets',tPts={{%s,2.2,%s}},nRadius=1.2,nHeight=3,tVC={RoundingRadius=1.5}" % (xlo + 0.2, zlo + 0.2), (xlo - 1, zlo - 1, xlo + 3, zlo + 3), 0.2),
+           ('a corner rounded by hand', "sType='Rounding',x=%s,y=6,z=%s,mx=1.2,mz=-1.2" % (xlo + 0.3, zhi - 0.3), (xlo - 1, zhi - 3, xlo + 3, zhi + 1), 0.2))
     for i, (name, t, box, step) in enumerate(OPS):
         before = grid(pc, box, step)
         r = hand(pc, t); print('     PC%d: %s' % (pc, r), flush=True)

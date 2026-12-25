@@ -585,9 +585,8 @@ HD.trackLater = function(track)
     end)
   end
 end
--- tKinds: the kinds the others can redo. Not the paint brush (it applies the tool's whole style), and not yet the rounding of
--- corners (no test could make one: until one does, the whole zoo goes, as before).
-for _, k in ipairs({ "SurfaceAndSplitEdge", "SurfaceAndMoveEdge", "Expand", "DeletePaths" }) do
+-- tKinds: the kinds the others can redo. Not the paint brush (it applies the tool's whole style).
+for _, k in ipairs({ "SurfaceAndSplitEdge", "SurfaceAndMoveEdge", "Expand", "DeletePaths", "Rounding", "RoundingPresets" }) do
   local n = vol["ControlHandlesType_" .. k]
   if math.type(n) == "integer" then HD.tKinds[n] = k end
 end
