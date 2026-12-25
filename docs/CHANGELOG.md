@@ -15,9 +15,9 @@
 - **New: the water network** (the pipes between the lakes and the water filters, and their junctions) is built together. It was
   sent in no version before: only the player who made it had it.
 - **New: the roofs of the habitats and their pillars** are sent: laid, changed, moved, removed. A roof was in one game only.
-- **New: the gate of a habitat and the way in of an aquarium** are sent as they are; the whole zoo was sent again each time one was
-  placed or removed by hand.
-- **Fixed: a fence changed where it stands** (made higher, of another kind, painted, a post pulled up or moved) was changed for the player
+- **New: the gate of a habitat and the way in of an aquarium** are sent as they are, placed, removed or moved; the whole zoo was sent
+  again each time one was placed or removed by hand, and one that was moved stood where it was in the other games.
+- **Fixed: a fence changed where it stands** (made higher, of another kind, a post pulled up or moved) was changed for the player
   who did it only. And a fence that closes no habitat is now found in the other games.
 - **Fixed: a piece of path demolished together with pieces another game did not have** stayed there, and every path laid in its place
   was refused afterwards.

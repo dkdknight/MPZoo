@@ -187,7 +187,11 @@ MPZ.Coop.H.DRIFTA = function(a)
         -- dead in the host's zoo: it dies here too (the call works while this game's own deaths are switched off: tried 23/12/2026)
         local ok, err = pcall(A.KillAnimal, A, x[2])
         M.tKilled = M.tKilled or {}
-        if M.tKilled[x[1]] then M.tDied = M.tDied or {} M.tDied[x[1]] = true end
+        if M.tKilled[x[1]] then
+          M.tDied = M.tDied or {}
+          M.tDied[x[1]] = true
+          if not ok then M.sLast = "an animal that cannot die here" ask(M.sLast) end   -- (the zoo of the host does not have it)
+        end
         M.tKilled[x[1]] = true
         L("animal " .. x[1] .. " died in the host's zoo, dies here -> " .. tostring(ok) .. " " .. tostring(err or ""))
         M.nKilled = (M.nKilled or 0) + 1

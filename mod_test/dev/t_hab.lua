@@ -47,13 +47,52 @@ G.Place = function(nSign, dx, dz)
     G.r = n("GetAddedPanels") .. " " .. n("GetRemovedPanels") .. " " .. n("GetChangedPanels") .. " " .. n("GetAddedControlPosts") .. " " .. n("GetRemovedControlPosts") .. " " .. n("GetChangedNewControlPosts") for q in pairs(bcl:GetAddedAttachableProps() or {}) do end for _, q in pairs(bcl:GetAddedAttachableProps() or {}) do G.r = G.r .. " dir " .. p3(q:GetAllData().vDir) end end)
   return p3(v)
 end
+-- the gate moved along its fence, as the tool does (_MoveProp): the habitat stays the same one
+G.Move = function(sKind, n, nAlong)
+  local g = G.Find(sKind, n)
+  if not g then return "no gate" end
+  local V = require("Vector3")
+  local dir = g.d.vDir
+  local v = g.d.vPos + V:new(dir:GetZ() * nAlong, 0, -dir:GetX() * nAlong)
+  G.last = { v = g.d.vPos, dir = dir, sKind = sKind }
+  G.sType = hb:GetPanelForAttachableProp(g.o):GetAllData().sBoundaryType
+  MPZ.sLastBarrierMsg = nil
+  MPZ.Coop.LocalBarrier("BARRIER||||", function(bcl) hb:PlaceAttachableProp(g.d.sPropName, edit(bcl, v, dir), g.o) end)
+  return g.k
+end
+-- each habitat: its number, its place, the number its gate has, and whether the panels on its fence name it
+G.Nums = function()
+  local r = {}
+  each(function(h, t)
+    local n, a, nIn, nOther = H:GetHabitatIDFromEntityID(h), {}, 0, 0
+    for o in pairs(t.tAttachableProps or {}) do local d = o:GetAllData() a[#a + 1] = d.sPropName:sub(1, 5) .. (d.nHabitatID == n and "" or "!" .. tostring(d.nHabitatID)) .. "@" .. p3(d.vPos) end
+    for o in pairs(t.tPanels or {}) do local d = o:GetAllData() if d.nLeftHabitatID == n or d.nRightHabitatID == n then nIn = nIn + 1 elseif d.nLeftHabitatID or d.nRightHabitatID then nOther = nOther + 1 end end
+    table.sort(a)
+    r[#r + 1] = table.concat(a, "+") .. ":" .. nIn .. "/" .. nOther
+  end)
+  table.sort(r)
+  return table.concat(r, " ")
+end
+-- a habitat taken away whole, its fence, its gate and its roof, as the demolition tool does with a selection
+G.DelAll = function(n)
+  local nID, _, g = G.Hab(n)
+  local h
+  for _, e in ipairs(H:GetHabitats() or {}) do if H:GetHabitatIDFromEntityID(e) == nID then h = e end end
+  local t = hb:GetBoundaryObjectsForHabitat(nID)
+  local e = hb:GetRoof(h)
+  t.tRoofs = e and { [e] = true } or {}
+  G.last = { v = g.d.vPos, dir = g.d.vDir, sKind = g.d.sPropName }
+  MPZ.sLastBarrierMsg = nil
+  MPZ.Coop.LocalBarrier("BARRIER||||", function(bcl) hb:DeleteMultiSelection(t, edit(bcl, g.d.vPos, g.d.vDir)) end)
+  return "asked"
+end
 local function dump(v, d) if type(v) ~= "table" then return tostring(v) end if d <= 0 then return "{}" end local r = {} for k, x in pairs(v) do r[#r + 1] = tostring(k) .. "=" .. dump(x, d - 1) if #r > 12 then break end end return "{" .. table.concat(r, ",") .. "}" end
 G.Types = function() return " // sag " .. dump(table.pack(hb:GetRoofSagRange()), 2) end
 -- the n-th habitat with a gate, on land
 G.Hab = function(n) local g = G.Find("HabitatGate", n) local nID = g.d.nHabitatID return nID, H:GetHabitats() and (function() for _, h in ipairs(H:GetHabitats()) do if H:GetHabitatIDFromEntityID(h) == nID then return h end end end)(), g end
 G.Near = function()
   local r, seen = {}, {}
-  if G.vP then for _, e in ipairs(W.spatial:CylinderQuery(G.vP:PlusY(-3), G.vP:PlusY(9), 3, W.spatial.Flag_HabitatBoundary, 0, 64) or {}) do
+  if G.vP then for _, e in ipairs(W.spatial:CylinderQuery(G.vP:PlusY(-3), G.vP:PlusY(9), 3, W.spatial.Flag_HabitatBoundary, 0, 2048) or {}) do
     local ok, bHit, _, _, _, o = pcall(hb.GetBoundaryObjectFromEntity, hb, e)
     if ok and bHit and o then local k = p3(o:GetAllData().vBasePos) if not seen[k] then seen[k] = true r[#r + 1] = o end end
   end end

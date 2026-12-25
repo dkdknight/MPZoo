@@ -65,8 +65,8 @@ WHAT IS SHARED
   - Settings: prices, open/closed, heaters, food, contraception, and so on.
   - Animals: positions, names, selling, release, quarantine. Births, deaths and diseases are
     decided by the host's game.
-  - Anything else that is built (rails, gates, roof pillars...): the builder's zoo is sent to
-    everybody once they are done (about 25 s).
+  - What the mod cannot describe to the other games yet (wild territories for example): the
+    builder's zoo is sent to everybody once they are done (about 25 s).
   - Zoo rating and reputation, target number of guests.
 The mod keeps checking that both zoos are identical. When it sees a difference (a birth on the host,
 for example), the host's zoo is sent to the guest again, whose game then shows the loading screen for

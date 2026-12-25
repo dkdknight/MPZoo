@@ -68,8 +68,8 @@ CE QUI EST PARTAGÉ
   - Réglages : prix, ouverture/fermeture, chauffages, nourriture, contraception, etc.
   - Animaux : positions, noms, vente, relâcher, quarantaine. Les naissances, les morts et les
     maladies sont décidées par le jeu de l'hôte.
-  - Toute autre construction (rails, portes, piliers de toit...) : le zoo de celui qui construit est
-    envoyé à tous une fois qu'il a terminé (environ 25 secondes).
+  - Ce que le mod ne sait pas encore décrire aux autres jeux (territoires sauvages par exemple) : le
+    zoo de celui qui construit est envoyé à tous une fois qu'il a terminé (environ 25 secondes).
   - Note et réputation du zoo, nombre de visiteurs visé.
 Le mod surveille en permanence que les deux zoos sont identiques. S'il voit un écart (par exemple une
 naissance chez l'hôte), le zoo de l'hôte est renvoyé à l'invité, dont le jeu affiche alors l'écran de

@@ -44,7 +44,7 @@ local function find(s)
   local sKind, x, y, z = tostring(s):match("^(%d+):(%-?[%d%.]+),(%-?[%d%.]+),(%-?[%d%.]+)$")
   if not sKind then return nil end
   x, y, z = tonumber(x), tonumber(y), tonumber(z)
-  if not (x and y and z) then return nil end
+  if not (x and y and z) or math.abs(x) > 5000 or math.abs(y) > 5000 or math.abs(z) > 5000 then return nil end
   local nMax, best = tonumber(sKind) == P.PlumbingNodeType_Junction and 0.5 or 3, nil
   for _, id in ipairs(nodes(require("Vector3"):new(x, y, z))) do
     if tostring(P:GetPlumbingNodeType(id)) == sKind then
@@ -146,8 +146,10 @@ MPZ.Coop.H.PIPE = function(a)
   if c ~= "ADD" and c ~= "DEL" then return "REFUSED|PIPE|unknown" end
   local y = find(a[4])
   if not x or not y or x == y then
-    if c == "DEL" then return "OK|PIPE|DEL" end   -- (a pipe whose end is gone is gone as well)
-    return "REFUSED|PIPE|ADD|no node at " .. tostring(x and a[4] or a[3])
+    -- (a pipe whose junction is gone is gone as well; a lake or a filter that is not found is another matter)
+    local function lost(n, s) return not n and tostring(s):match("^%d+") ~= tostring(P.PlumbingNodeType_Junction) end
+    if c == "DEL" and not lost(x, a[3]) and not lost(y, a[4]) then return "OK|PIPE|DEL" end
+    return "REFUSED|PIPE|" .. c .. "|no node at " .. tostring(x and a[4] or a[3])
   end
   local bNow = P:ArePlumbingNodesNeighbours(x, y)
   if c == "ADD" and not bNow then quiet(P.PlumbingAddPipe, P, x, y) elseif c == "DEL" and bNow then quiet(P.PlumbingRemovePipe, P, x, y) end

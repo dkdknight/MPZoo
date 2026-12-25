@@ -20,9 +20,14 @@ for pc in (1, 2):
     undo(pc); same('... undone', lambda g, r: g == s0); undo(pc, 'Redo'); same('... done again', lambda g, r: g == a)
     val(pc, 'MPZ.TG.Place(1)'); time.sleep(1.5); b, _ = same('... and puts a gate back: a habitat again, whole', lambda g, r: g.split()[:3] == s0.split()[:3])
     undo(pc); same('... undone', lambda g, r: g == a); undo(pc, 'Redo'); s0, _ = same('... done again', lambda g, r: g == b)
+    N = 'MPZ.TG.Nums()'; n0 = both(N); val(pc, "MPZ.TG.Move('HabitatGate',1,3)"); time.sleep(2.5); n = both(N); check('PC%d moves a gate along its fence: the habitat is the same one' % pc, n[0] == n[1] != n0[0], n)
+    undo(pc); n = both(N); check('... undone', n == n0, n)
     val(pc, "MPZ.TG.AddRoof(1,'AviaryRoof_Netting_01',0.5)"); time.sleep(1.5); _, r1 = same('PC%d lays a roof' % pc, lambda g, r: r != r0 and '0.50' in r)
     val(3 - pc, 'MPZ.TG.ChangeRoof(1,0.1)'); time.sleep(1.5); same('the other player changes it', lambda g, r: '0.10' in r)
-    undo(3 - pc); same('... undone', lambda g, r: r == r1); val(3 - pc, 'MPZ.TG.DelRoof(1)'); time.sleep(1.5); same('... and removes it', lambda g, r: r == r0)
+    undo(3 - pc); same('... undone', lambda g, r: r == r1)
+    H = 'MPZ.TG.High(1)'; h0 = val(pc, H); val(pc, 'MPZ.TG.ChangePanel(1,3,1)'); time.sleep(2.5); h = both(H); same('PC%d makes the fence higher under the roof' % pc, lambda g, r: r == r1 and h[0] == h[1] != h0); undo(pc)
+    val(pc, 'MPZ.TG.DelAll(1)'); time.sleep(2); same('PC%d demolishes the habitat and its roof' % pc, lambda g, r: r == r0 and g.startswith('%dh' % (nH - 1))); undo(pc); same('... undone', lambda g, r: r == r1)
+    val(3 - pc, 'MPZ.TG.DelRoof(1)'); time.sleep(1.5); same('... and removes it', lambda g, r: r == r0)
     H = 'MPZ.TG.High(1)'
     for what, code in (('makes a panel higher', 'MPZ.TG.ChangePanel(1,3,1)'), ('moves a post', 'MPZ.TG.MovePost(1,5,0.6)'), ('changes what a panel is made of', "MPZ.TG.Kind(1,3,'ChainLink')")):
         h0 = val(pc, H); val(pc, code); time.sleep(2.5); h = both(H); check('PC%d %s' % (pc, what), h[0] == h[1] != h0, (h0,) + h)

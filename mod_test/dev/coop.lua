@@ -238,8 +238,12 @@ local function dec(s)
   if c == "p" then return pkgFor(r) end
   if c == "w" then local x, y = r:match("([^,]+),([^,]+)") return require("Vector2"):new(tonumber(x), tonumber(y)) end
   if c == "s" then return r elseif c == "b" then return r == "1" elseif c == "i" then return math.tointeger(tonumber(r)) or tonumber(r)
-  elseif c == "v" then local x, y, z = r:match("([^,]+),([^,]+),([^,]+)") return Vector3:new(tonumber(x), tonumber(y), tonumber(z))
-  elseif c == "n" then return tonumber(r) elseif c == "t" then
+  elseif c == "v" then
+    local x, y, z = r:match("([^,]+),([^,]+),([^,]+)")
+    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    if not (x and y and z and math.abs(x) < 1e6 and math.abs(y) < 1e6 and math.abs(z) < 1e6) then return nil end
+    return Vector3:new(x, y, z)
+  elseif c == "n" then local x = tonumber(r) if x and (x ~= x or x == math.huge or x == -math.huge) then x = nil end return x elseif c == "t" then
     local t = {} for k, x in r:gmatch("([^=;]+)=([^;]*)") do t[k] = dec(x) end return t
   end
   return nil
@@ -1658,67 +1662,113 @@ end
 -- the safety net: a change this file cannot describe to the others ends with the whole zoo being shared (link.lua)
 HD.uncovered = function(sWhy) return uncovered(sWhy) end
 MPZ.Coop.Uncovered = HD.uncovered
--- The roofs of the habitats and the changed pillars: the change list says neither which habitat a roof is for nor what a pillar
--- was before, so what the tool asks it is noted. Not one message told of a roof before (25/12/2026): it was in one game only.
+-- The roofs of the habitats: the change list does not say what is asked for which habitat, so what the tool asks it is noted. Not one
+-- message told of a roof before (25/12/2026): it was in one game only. Noted for the last few change lists only, forgotten once told
+-- and with the zoo: a change list of a zoo that is gone must not be kept (link.lua, DropWorld).
 HD.tRoofs, HD.tRoofHook = {}, nil
 C.roofs = function(b)
   local m = getmetatable(b)
   local t = m and m.__index
   if HD.tRoofHook or type(t) ~= "table" then return end
   HD.tRoofHook = { t = t }
-  local function note(o) if #HD.tRoofs >= 200 then table.remove(HD.tRoofs, 1) end HD.tRoofs[#HD.tRoofs + 1] = o end
-  for k, c in pairs({ AddRoof = "A", ChangeRoof = "C", RemoveRoof = "R", ChangeRoofPillar = "P", RemoveChangeRoofPillar = "Q", Clear = "Z" }) do
+  local function note(b, c, nID, d)
+    local r
+    for _, x in ipairs(HD.tRoofs) do if x.b == b then r = x end end
+    if not r then
+      if #HD.tRoofs >= 4 then table.remove(HD.tRoofs, 1) end
+      r = { b = b, t = {} }
+      HD.tRoofs[#HD.tRoofs + 1] = r
+    end
+    if c == "Z" then r.t = {} elseif nID ~= nil then r.t[nID] = { c = c, d = HD.roofData(d) } end
+  end
+  for k, c in pairs({ AddRoof = "A", ChangeRoof = "C", RemoveRoof = "R", Clear = "Z" }) do
     local prev = rawget(t, k)
     if type(prev) == "function" then
       HD.tRoofHook[k] = prev
       rawset(t, k, function(self, x, y, ...)
-        if not bStop then pcall(note, { b = self, c = c, x = x, y = y }) end
+        if not bStop and not bRemote then pcall(note, self, c, x, y) end
         return prev(self, x, y, ...)
       end)
     end
   end
 end
--- what was asked of that change list: the last thing said of each roof, and of each pillar (old -> new)
-HD.roofOps = function(b)
-  local tR, tP = {}, {}
-  for _, o in ipairs(HD.tRoofs) do
-    if o.b == b then
-      if o.c == "Z" then tR, tP = {}, {}
-      elseif o.c == "P" or o.c == "Q" then
-        for i = #tP, 1, -1 do if tP[i][1] == o.x then table.remove(tP, i) end end
-        if o.c == "P" then tP[#tP + 1] = { o.x, o.y } end
-      elseif o.x ~= nil then tR[o.x] = o end
+-- the data of a roof, flat: "d" + the name; its colours as those of a panel (HD.colours)
+HD.roofData = function(t)
+  local d = {}
+  for x, v in pairs(type(t) == "table" and t or {}) do
+    local ty = type(v)
+    if ty == "number" or ty == "string" or ty == "boolean" then d["d" .. tostring(x)] = v
+    elseif x == "tFlexiColours" and ty == "table" then
+      for y, c in pairs(v) do
+        local tc = type(c)
+        if tc == "number" or tc == "string" or tc == "boolean" or tc == "vector3" then d["dfx" .. (type(y) == "number" and "n" or "s") .. tostring(y)] = c end
+      end
     end
   end
-  return tR, tP
+  return d
 end
-HD.roofList = function(b)
+HD.roofForget = function(b) for i = #HD.tRoofs, 1, -1 do if HD.tRoofs[i].b == b then table.remove(HD.tRoofs, i) end end end
+-- Before the change is made: what was asked, and the roofs the game itself lists as changed or removed (a fence changed under a roof, a
+-- selection taken away or painted as a whole). tHab: the number of each habitat -> its name in every game.
+HD.roofList = function(b, tHab)
   local WA = api.world.GetWorldAPIs()
-  local H, r, tR = WA.habitat, {}, HD.roofOps(b)
-  local tE = {}
-  for _, e in pairs(H:GetHabitats() or {}) do tE[H:GetHabitatIDFromEntityID(e)] = e end
-  for nID, o in pairs(tR) do
-    local sKey = tE[nID] and MPZ.SetSync and MPZ.SetSync.Key(tE[nID])
-    if not sKey then return nil end
-    local d = { k = o.c, h = sKey }
-    for x, v in pairs(type(o.y) == "table" and o.y or {}) do
-      local ty = type(v)
-      if ty == "number" or ty == "string" or ty == "boolean" then d["d" .. tostring(x)] = v end
+  local hb, tAsked, r = WA.habitatboundary, {}, {}
+  for _, x in ipairs(HD.tRoofs) do if x.b == b then tAsked = x.t end end
+  for nID, o in pairs(tAsked) do
+    if not tHab[nID] then return nil end
+    o.d.k, o.d.h = o.c, tHab[nID]
+    r[#r + 1] = { nID = nID, s = enc(o.d) }
+  end
+  for eRoof, eHab in pairs(b.GetHabitatEntityIDsForChangedRoofs and b:GetHabitatEntityIDsForChangedRoofs() or {}) do
+    local nID = WA.habitat:GetHabitatIDFromEntityID(eHab)
+    if nID and not tAsked[nID] then
+      local eNow = hb:GetRoof(eHab)
+      r[#r + 1] = { nID = nID, h = tHab[nID], bSee = true, sWas = eNow ~= nil and enc(HD.roofData(hb:GetRoofChangeListData(eNow))) or "" }
     end
-    r[#r + 1] = enc(d)
+  end
+  for _, eRoof in pairs(b.GetRemovedRoofEntityIDs and b:GetRemovedRoofEntityIDs() or {}) do
+    local nID = hb:GetRoofHabitat(eRoof)
+    if nID and not tAsked[nID] then
+      -- (its habitat may be going with it, and be in no list any more: it stood where its gate does)
+      local h = tHab[nID]
+      for _, o in pairs(not h and b.GetRemovedAttachableProps and b:GetRemovedAttachableProps() or {}) do
+        local d = o:GetAllData()
+        if d.nHabitatID == nID then h = f9(d.vPos:GetX()) .. "," .. f9(d.vPos:GetY()) .. "," .. f9(d.vPos:GetZ()) .. "#1" end
+      end
+      if not h then return nil end
+      r[#r + 1] = { nID = nID, s = enc({ k = "R", h = h }) }
+    end
+  end
+  return r
+end
+-- ... and once it is made: a roof that only follows its fence follows it in the other games as well
+HD.roofText = function(tList)
+  local WA = api.world.GetWorldAPIs()
+  local hb, tE, r = WA.habitatboundary, {}, {}
+  for _, e in pairs(WA.habitat:GetHabitats() or {}) do tE[WA.habitat:GetHabitatIDFromEntityID(e)] = e end
+  for _, x in ipairs(tList) do
+    if x.s then r[#r + 1] = x.s
+    elseif x.h and tE[x.nID] then
+      local eNow = hb:GetRoof(tE[x.nID])
+      if eNow ~= nil then
+        local d = HD.roofData(hb:GetRoofChangeListData(eNow))
+        if enc(d) ~= x.sWas then d.k, d.h = "C", x.h r[#r + 1] = enc(d) end
+      end
+    end
   end
   table.sort(r)
-  -- (a roof changed by something that was not seen: the whole zoo goes instead)
-  if #r == 0 then
-    for _, g in ipairs({ "GetHabitatEntityIDsForChangedRoofs", "GetRemovedRoofEntityIDs" }) do
-      local ok, t = pcall(function() return b[g](b) end)
-      if ok and type(t) == "table" and next(t) ~= nil then return nil end
-    end
-  end
   return table.concat(r, "~")
 end
--- the pillar standing there: those of the habitats, and those seen in this session (one that holds nothing yet belongs to none)
-HD.tPillars = setmetatable({}, { __mode = "k" })
+-- what the numbers of the habitats are in every game: the number of each here -> its name ("place#rank")
+HD.habitatNames = function()
+  local H, t = api.world.GetWorldAPIs().habitat, {}
+  for _, e in pairs(H:GetHabitats() or {}) do
+    local n = H:GetHabitatIDFromEntityID(e)
+    if n and MPZ.SetSync then t[n] = MPZ.SetSync.Key(e) end
+  end
+  return t
+end
+-- the pillar standing there: found in space (one that holds nothing yet belongs to no habitat), else among those of the habitats
 HD.pillarAt = function(v)
   local WA = api.world.GetWorldAPIs()
   local best, nBest = nil, 0.3
@@ -1729,7 +1779,7 @@ HD.pillarAt = function(v)
       if n < nBest then best, nBest = o, n end
     end
   end
-  for _, e in ipairs(WA.spatial:CylinderQuery(v:PlusY(-1.5), v:PlusY(3), 0.6, WA.spatial.Flag_HabitatBoundary, 0, 32) or {}) do
+  for _, e in ipairs(WA.spatial:CylinderQuery(v:PlusY(-1.5), v:PlusY(3), 0.6, WA.spatial.Flag_HabitatBoundary, 0, 512) or {}) do
     local ok, bHit, _, _, _, oPillar = pcall(WA.habitatboundary.GetBoundaryObjectFromEntity, WA.habitatboundary, e)
     if ok and bHit and oPillar then look(oPillar) end
   end
@@ -1738,7 +1788,6 @@ HD.pillarAt = function(v)
     local ok, t = pcall(function() return WA.habitatboundary:GetBoundaryObjectsForHabitat(WA.habitat:GetHabitatIDFromEntityID(h)) end)
     for o in pairs(ok and type(t) == "table" and t.tRoofPillars or {}) do look(o) end
   end
-  if not best then for o in pairs(HD.tPillars) do look(o) end end
   return best
 end
 uncovered = function(sWhy)
@@ -1867,7 +1916,11 @@ rawset(undo, "CommitPreview", function(pt, ...)
             for k, v in pairs(o:GetAllData()) do
               local ty = type(v)
               if ty == "number" or ty == "string" or ty == "boolean" or ty == "vector3" then t[k] = v
-              elseif k == "oStartControlPost" or k == "oEndControlPost" or k == "oAttachedProp" then t["id" .. k] = v:GetAllData().nEntityID
+              elseif k == "oStartControlPost" or k == "oEndControlPost" or k == "oAttachedProp" then
+                local d = v:GetAllData()
+                t["id" .. k] = d.nEntityID
+                -- (where its gate stands: a gate that was moved is in no list of this change)
+                if k == "oAttachedProp" then t.sGate, t.vGate, t.vGateDir = d.sPropName, d.vPos, d.vDir end
               elseif k == "tFlexiColours" and ty == "table" then   -- (the colours: "fx", the type of the key, the key)
                 for x, c in pairs(v) do
                   local tc = type(c)
@@ -1885,42 +1938,65 @@ rawset(undo, "CommitPreview", function(pt, ...)
           local sRemPosts, sRemPanels = list("GetRemovedControlPosts", id), list("GetRemovedPanels", id)
           for _, g in ipairs({ "GetRemovedControlPosts", "GetRemovedPanels" }) do for _, o in pairs(b[g](b) or {}) do local n = o:GetAllData().nEntityID if n then MPZ.Coop.tFences[n] = nil end end end
           local sRemProps = b.GetRemovedAttachableProps and list("GetRemovedAttachableProps", id) or ""
-          local sRoofs = HD.roofList(b)
-          if not sRoofs then sUncovered = "a roof" sRoofs = "" end
+          local tHab = HD.habitatNames()
+          local tRoofs = HD.roofList(b, tHab)
+          HD.roofForget(b)
+          if not tRoofs then sUncovered = "a roof" tRoofs = {} end
           local function pil(o) return enc("I" .. v3(o:GetAllData().vBasePos)) end
           local tPn, tPc, sPr = {}, {}, {}
           for _, o in pairs(b.GetAddedRoofPillars and b:GetAddedRoofPillars() or {}) do tPn[#tPn + 1] = o end
           for _, o in pairs(b.GetRemovedRoofPillars and b:GetRemovedRoofPillars() or {}) do sPr[#sPr + 1] = pil(o) end
-          local _, tCh = HD.roofOps(b)
-          for _, x in ipairs(tCh) do tPc[#tPc + 1] = { pil(x[1]), x[2] } end
+          for o, n in pairs(b.GetChangedNewRoofPillars and b:GetChangedNewRoofPillars() or {}) do tPc[#tPc + 1] = { pil(o), n } end
           sPr = table.concat(sPr, "~")
           -- What is changed where it stands (a panel made higher, of another kind, painted; a post pulled up or moved): the change
           -- list has it apart from what is added and removed, and it was sent to nobody until 25/12/2026. Named by where it was.
           local tCp, tCq = {}, {}
           for o, n in pairs(b.GetChangedNewControlPosts and b:GetChangedNewControlPosts() or {}) do tCp[#tCp + 1] = { id(o), n, o:GetAllData().nEntityID } end
           for o, n in pairs(b.GetChangedPanels and b:GetChangedPanels() or {}) do tCq[#tCq + 1] = { id(o), n, o:GetAllData().nEntityID } end
-          local bRoof = sRoofs ~= "" or #tPn + #tPc + #tCp + #tCq > 0 or sPr ~= ""
+          -- A habitat is named by a panel of it this change leaves alone, and the side it is on: while a gate is being moved, the place of
+          -- its habitat is already the new one.
+          local tTouched = {}
+          for _, g in ipairs({ "GetAddedPanels", "GetRemovedPanels" }) do for _, o in pairs(b[g](b) or {}) do tTouched[id(o)] = true end end
+          for _, x in ipairs(tCq) do tTouched[x[1]] = true tTouched[id(x[2])] = true end
+          local function habName(n)
+            local okN, t = pcall(function() return api.world.GetWorldAPIs().habitatboundary:GetBoundaryObjectsForHabitat(n) end)
+            for o in pairs(okN and type(t) == "table" and t.tPanels or {}) do
+              local d = o:GetAllData()
+              if (d.nLeftHabitatID == n) ~= (d.nRightHabitatID == n) then
+                local s = id(o)
+                if not tTouched[s] then return (d.nLeftHabitatID == n and "L" or "R") .. s:sub(2) end
+              end
+            end
+            return tHab[n]
+          end
+          local bRoof = #tRoofs > 0 or #tPn + #tPc + #tCp + #tCq > 0 or sPr ~= ""
           local tP, tQ, tA = {}, {}, {}
           for _, o in pairs(b.GetAddedAttachableProps and b:GetAddedAttachableProps() or {}) do tA[#tA + 1] = o end
           for _, o in pairs(b:GetAddedControlPosts() or {}) do tP[#tP + 1] = o end
           for _, o in pairs(b:GetAddedPanels() or {}) do tQ[#tQ + 1] = o end
           if #tP + #tQ + #tA > 0 or sRemPosts .. sRemPanels .. sRemProps ~= "" or bRoof then
             fnAfterCommit = function()
-              local r1, r2, r3 = {}, {}, {}
+              local r1, r2, r3, tNums = {}, {}, {}, {}
+              -- (the habitats that were there before this change, by their name: a number is not the same habitat in every game)
+              local function nums(o) local d = o:GetAllData() for _, n in ipairs({ d.nHabitatID or 0, d.nLeftHabitatID or 0, d.nRightHabitatID or 0 }) do if tHab[n] then tNums[n] = true end end end
+              for _, l in ipairs({ tA, tQ }) do for _, o in ipairs(l) do nums(o) end end
+              for _, x in ipairs(tCq) do nums(x[2]) end
               for i, o in ipairs(tA) do r3[i] = data(o) end
               for i, o in ipairs(tP) do r1[i] = data(o) end
               for i, o in ipairs(tQ) do r2[i] = data(o) end
               for _, l in ipairs({ tP, tQ }) do for _, o in ipairs(l) do local n = o:GetAllData().nEntityID if n then MPZ.Coop.tFences[n] = n end end end
               MPZ.sLastBarrier = api.time.GetTotalTimeUnscaled()
               MPZ.sLastBarrierMsg = "BARRIER|" .. table.concat(r1, "~") .. "|" .. table.concat(r2, "~") .. "|" .. sRemPosts .. "|" .. sRemPanels .. "|" .. table.concat(r3, "~") .. "|" .. sRemProps   -- (tests read it)
-              if bRoof then
-                local r4, r5 = {}, {}
-                for i, o in ipairs(tPn) do r4[i] = data(o) HD.tPillars[o] = true end
-                for i, x in ipairs(tPc) do r5[i] = x[1] .. "~" .. data(x[2]) HD.tPillars[x[2]] = true end
+              if bRoof or next(tNums) then
+                local r4, r5, r8, sRoofs = {}, {}, {}, HD.roofText(tRoofs)
+                for n in pairs(tNums) do r8[#r8 + 1] = enc(n .. "=" .. habName(n)) end
+                table.sort(r8)
+                for i, o in ipairs(tPn) do r4[i] = data(o) end
+                for i, x in ipairs(tPc) do r5[i] = x[1] .. "~" .. data(x[2]) end
                 local r6, r7 = {}, {}
                 for i, x in ipairs(tCp) do r6[i] = x[1] .. "~" .. data(x[2], x[3]) end
                 for i, x in ipairs(tCq) do r7[i] = x[1] .. "~" .. data(x[2], x[3]) end
-                MPZ.sLastBarrierMsg = MPZ.sLastBarrierMsg .. "|" .. sRoofs .. "|" .. table.concat(r4, "~") .. "|" .. sPr .. "|" .. table.concat(r5, "~") .. "|" .. table.concat(r6, "~") .. "|" .. table.concat(r7, "~")
+                MPZ.sLastBarrierMsg = MPZ.sLastBarrierMsg .. "|" .. sRoofs .. "|" .. table.concat(r4, "~") .. "|" .. sPr .. "|" .. table.concat(r5, "~") .. "|" .. table.concat(r6, "~") .. "|" .. table.concat(r7, "~") .. "|" .. table.concat(r8, "~")
               end
               out(MPZ.sLastBarrierMsg)
             end
@@ -2531,7 +2607,12 @@ H.IDMAP = function(a)
   for mine, theirs in a[2]:gmatch("(%d+):(%d+)") do t[tonumber(mine)] = tonumber(theirs) n = n + 1 end
   return "OK|IDMAP|" .. n
 end
-local function pv(s) local x, y, z = s:match("([^,]+),([^,]+),([^,]+)") return Vector3:new(tonumber(x), tonumber(y), tonumber(z)) end
+local function pv(s)
+  local x, y, z = s:match("([^,]+),([^,]+),([^,]+)")
+  x, y, z = tonumber(x), tonumber(y), tonumber(z)
+  if not (x and y and z and math.abs(x) < 1e5 and math.abs(y) < 1e5 and math.abs(z) < 1e5) then error("not a place: " .. s:sub(1, 60)) end
+  return Vector3:new(x, y, z)
+end
 local function decList(s) local r, n = {}, 0 for part in (s .. "~"):gmatch("(.-)~") do n = n + 1 r[n] = dec(part) end return r, n end
 -- preview + commit for hierarchies that modify volumes (paths, blueprints): the Lua side must feed the approx result back
 local function commitVol(clh, tCheckpoint, bShown)   -- (bShown: shown for twenty frames at least, a ride is in it)
@@ -3417,7 +3498,7 @@ H.LAKE = function(a)
 end
 -- BARRIER|added posts|added panels|removed post ids|removed panel ids|added gates|removed gates   (ids are the sender's entity ids)
 --   and, when there are any: |roofs|added pillars|removed pillars|changed pillars (old place, new data)
---   |changed posts|changed panels (old place, new data)
+--   |changed posts|changed panels (old place, new data)|the habitats these numbers name (number=side and panel, or place#rank)
 -- A gate ("attachable prop") is held by a panel, and it is the habitat itself for the game: a fence closed without its gate was no
 -- habitat in the other games, and the whole zoo was sent each time one was built by hand (seen by hand with an aquarium, 25/12/2026).
 local hb = api.world.GetWorldAPIs().habitatboundary
@@ -3429,7 +3510,7 @@ local function fenceAt(v, w) return v and w and math.abs(v:GetX() - w:GetX()) < 
 -- as it was) is in no list of the game, and nothing done to it was made in the other games
 HD.fencesNear = function(v, add)
   local bAny = false
-  for _, e in ipairs(SPA:CylinderQuery(v:PlusY(-1.5), v:PlusY(3), 0.6, SPA.Flag_HabitatBoundary, 0, 32) or {}) do
+  for _, e in ipairs(SPA:CylinderQuery(v:PlusY(-1.5), v:PlusY(3), 0.6, SPA.Flag_HabitatBoundary, 0, 512) or {}) do
     local ok, bHit, oPanel, oPost, oProp, oPillar = pcall(hb.GetBoundaryObjectFromEntity, hb, e)
     local o = ok and bHit and (oPost or oPanel or oProp or oPillar)
     if o then
@@ -3494,13 +3575,50 @@ HD.gateOff = function(hb, bcl, o, tGone)
   local bPanel = p == nil
   for _, x in ipairs(tGone) do if x == p then bPanel = true end end
   if bPanel then bcl:RemoveAttachableProp(o) return end
-  local d, q, V = o:GetAllData(), p:GetAllData(), require("Vector3")
-  hb:DeleteAttachableProp(o, { oHabitatBoundaryChangeList = bcl, vRayStart = d.vPos + V:new(0, 10, 0), vRayDir = V:new(0, -1, 0), vFacingDirection = d.vDir,
+  local d = o:GetAllData()
+  hb:DeleteAttachableProp(o, HD.gateEdit(bcl, d.sPropName, d.vPos, d.vDir, p:GetAllData()))
+end
+-- what the fence tool gives the functions of the gates: the place, the way it faces, and the fence it stands in (q)
+HD.gateEdit = function(bcl, sName, vPos, vDir, q)
+  local V = require("Vector3")
+  return { oHabitatBoundaryChangeList = bcl, vRayStart = vPos + V:new(0, 10, 0) - vDir * 10, vRayDir = (vDir * 10 + V:new(0, -10, 0)):Normalised(), vFacingDirection = vDir,
     nSmoothness = q.nSmoothness, nPanelMode = q.nPanelMode, nHeightAngleStart = q.nHeightAngleStart, nHeightAngleEnd = q.nHeightAngleEnd,
     nWindowCutDistFromBase = q.nWindowCutDistFromBase, nWindowCutDistFromTop = q.nWindowCutDistFromTop, nBoundaryExtraFlags = q.nBoundaryExtraFlags,
     nTopRelativeHeight = q.nWorldHeightStart - q.vBasePosStart:GetY(), nTopWorldHeight = q.nWorldHeightStart, bTopHeightWorldRelative = false,
-    bBottomHeightWorldRelative = false, vPlacePoint = d.vPos, bUseHeightDeadZones = true, nDeadZoneRange = 0.5, bAlignMultiSelectHeights = false,
-    sBoundaryType = q.sBoundaryType, sHabitatType = d.sPropName:find("^[Aa]quarium") and "Aquarium" or "Standard" })
+    bBottomHeightWorldRelative = false, vPlacePoint = vPos, bUseHeightDeadZones = true, nDeadZoneRange = 0.5, bAlignMultiSelectHeights = false,
+    sBoundaryType = q.sBoundaryType, sHabitatType = sName:find("^[Aa]quarium") and "Aquarium" or "Standard" }
+end
+-- A gate moved along its fence: the game changes its place without a word in the change list (seen 25/12/2026), which only tells the panels.
+-- The game's own function moves it here as well, and what comes out must be the same panels.
+HD.gateMoved = function(a, hb, bcl, tAll, at)
+  local tNew, tP, tOut = {}, {}, {}
+  if a[6] and a[6] ~= "" then for _, g in ipairs((decList(a[6]))) do tNew[g.nEntityID or 0] = true end end
+  if not a[3] or a[3] == "" then return end
+  tP = decList(a[3])
+  if a[5] and a[5] ~= "" then for _, x in ipairs((decList(a[5]))) do local sA, sB = tostring(x):match("^Q([^>]+)>(.+)$") if sA then tOut[#tOut + 1] = { pv(sA), pv(sB) } end end end
+  for _, t in ipairs(tP) do
+    if t.idoAttachedProp and not tNew[t.idoAttachedProp] and t.vGate and t.vGateDir and HD.plainName(t.sGate) then
+      for _, e in ipairs(tAll) do
+        local p = e.d.sPropName == t.sGate and hb:GetPanelForAttachableProp(e.o)
+        local d = p and p:GetAllData()
+        local bHere = false
+        for _, x in ipairs(d and tOut or {}) do if at(d.vBasePosStart, x[1]) and at(d.vBasePosEnd, x[2]) or at(d.vBasePosStart, x[2]) and at(d.vBasePosEnd, x[1]) then bHere = true end end
+        if bHere and ((e.d.vPos - t.vGate):Length() > 0.05 or (e.d.vDir - t.vGateDir):Length() > 0.05) then
+          HD.fenceKind(t.sBoundaryType)
+          hb:PlaceAttachableProp(t.sGate, HD.gateEdit(bcl, t.sGate, t.vGate, t.vGateDir, t), e.o)
+          for _, w in ipairs(tP) do
+            local bSame = false
+            for _, o in pairs(bcl:GetAddedPanels() or {}) do
+              local q = o:GetAllData()
+              if at(q.vBasePosStart, w.vBasePosStart) and at(q.vBasePosEnd, w.vBasePosEnd) or at(q.vBasePosStart, w.vBasePosEnd) and at(q.vBasePosEnd, w.vBasePosStart) then bSame = true end
+            end
+            if not bSame then error("the fence of a gate that was moved is not the same here") end
+          end
+          return true
+        end
+      end
+    end
+  end
 end
 -- that number for a new habitat, or another one when it is taken here
 HD.freeHabitat = function(n, tNew)
@@ -3509,27 +3627,57 @@ HD.freeHabitat = function(n, tNew)
   for _, x in pairs(tNew) do tUsed[x] = true if x > nMax then nMax = x end end
   return tUsed[n] and nMax + 1 or n
 end
+-- the habitat of that name; two games may round the same place differently in the last figure
+HD.habitatAt = function(sKey)
+  local WA = api.world.GetWorldAPIs()
+  local e = MPZ.SetSync and MPZ.SetSync.Find(sKey)
+  if e and WA.habitat:IsHabitat(e) then return e end
+  local v, best, nBest = pv((tostring(sKey):gsub("#%d+$", ""))), nil, 0.05
+  for _, h in pairs(WA.habitat:GetHabitats() or {}) do
+    local ok, p = pcall(function() return WA.transform:CalculateWorldPosition(h) end)
+    local d = ok and p and (p - v):Length() or 1
+    if d < nBest then best, nBest = h, d end
+  end
+  if not best then error("no habitat at " .. tostring(sKey)) end
+  return best
+end
+HD.plainName = function(s) return type(s) == "string" and #s < 80 and s:find("^[%w_]+$") ~= nil end
+-- the kinds of fence of the game, from its own list: a kind it does not have must not reach it
+HD.fenceKind = function(s)
+  if s == nil then return end   -- (a post of its own has none)
+  if not HD.tFenceKinds then
+    local t = {}
+    pcall(function()
+      local D = api.database
+      local ps = D.GetPreparedStatementInstance("HabitatBoundary", "GetSimulationData")
+      D.BindComplete(ps) D.Step(ps)
+      for _, r in ipairs(D.GetAllResults(ps, true, 0) or {}) do local n = type(r) == "table" and (r[1] or r.BoundaryType or r.Type) or r if type(n) == "string" then t[n] = true end end
+      D.Reset(ps)
+    end)
+    HD.tFenceKinds = t
+  end
+  if not HD.plainName(s) or next(HD.tFenceKinds) and not HD.tFenceKinds[s] then error("a kind of fence this game does not have: " .. tostring(s)) end
+end
 HD.applyRoofs = function(a, hb, bcl)
   local WA = api.world.GetWorldAPIs()
   local function list(s) if not s or s == "" then return {} end return (decList(s)) end
   local function data(t)
     t.nEntityID = nil
     HD.colours(t)
-    if type(t.sPillarType) ~= "string" or not t.vBasePos then error("a pillar without its place") end
+    if not HD.plainName(t.sPillarType) or not t.vBasePos then error("a pillar without its place") end
     local o = hb:CreateNewRoofPillar(t)
     if not o then error("no such pillar") end
-    HD.tPillars[o] = true
     return o
   end
   local function old(s) local o = type(s) == "string" and s:sub(1, 1) == "I" and HD.pillarAt(pv(s:sub(2))) if not o then error("no pillar at " .. tostring(s)) end return o end
   for _, t in ipairs(list(a[8])) do
-    local e = MPZ.SetSync and MPZ.SetSync.Find(t.h)
-    if not e or not WA.habitat:IsHabitat(e) then error("no habitat at " .. tostring(t.h) .. " for a roof") end
+    local e = HD.habitatAt(t.h)
     local nID, oRoof = WA.habitat:GetHabitatIDFromEntityID(e), hb:GetRoof(e)
     local d = {}
     for k, v in pairs(t) do if k:sub(1, 1) == "d" then d[k:sub(2)] = v end end
+    HD.colours(d)
     if t.k == "R" then if oRoof ~= nil then bcl:RemoveRoof(nID) end
-    elseif type(d.sRoofType) ~= "string" then error("a roof without its kind")
+    elseif not HD.plainName(d.sRoofType) then error("a roof without its kind")
     elseif oRoof ~= nil then bcl:ChangeRoof(nID, d) else bcl:AddRoof(nID, d) end
   end
   for _, t in ipairs(list(a[9])) do bcl:AddRoofPillar(data(t)) end
@@ -3580,14 +3728,37 @@ local function applyBarrier(a, bLocal)
   if not okLL then L("fence: water kept aside -> " .. tostring(errLL)) end
   h:BeginVolumeModificationsBlock()
   local tNew, tNewPanels, tNewProps, tHabNew, nChg = {}, {}, {}, {}, 0
+  -- a habitat that is there already keeps the number it has in this game (a gate moved, a visitor's way in put beside the first one)
+  if a[14] and a[14] ~= "" then
+    for _, x in ipairs((decList(a[14]))) do
+      local n, sKey = tostring(x):match("^(%d+)=(.+)$")
+      if not n then error("not a habitat: " .. tostring(x)) end
+      n = math.tointeger(tonumber(n))
+      if sKey:find("^[LR]Q") then
+        local d, bLeft = existing(sKey:sub(2)):GetAllData(), sKey:sub(1, 1) == "L"
+        if not at(d.vBasePosStart, pv(sKey:match("^..([^>]+)"))) then bLeft = not bLeft end   -- (the same panel, drawn the other way)
+        tHabNew[n] = bLeft and d.nLeftHabitatID or not bLeft and d.nRightHabitatID or nil
+        -- (the one a new gate makes: it has a number there already, none here)
+        if not tHabNew[n] then
+          if not a[6] or a[6] == "" then error("no habitat behind the panel " .. sKey) end
+          tHabNew[n] = HD.freeHabitat(n, tHabNew)
+        end
+      else tHabNew[n] = api.world.GetWorldAPIs().habitat:GetHabitatIDFromEntityID(HD.habitatAt(sKey)) end
+    end
+  end
+  local bMoved = HD.gateMoved(a, hb, bcl, all(), fenceAt)
+  if bMoved then a[2], a[3], a[4], a[5], a[12], a[13] = "", "", "", "", "", "" end   -- (made by the game's own function)
   if a[6] and a[6] ~= "" then
     for _, t in ipairs((decList(a[6]))) do
       if not hb.CreateNewAttachableProp or not bcl.AddAttachableProp then error("no gates in this version of the game") end
       local id = t.nEntityID t.nEntityID = nil
       -- (a gate makes a habitat: the panel that holds it and the gate name it by the same number, one no habitat of this game has)
-      if t.nHabitatID then tHabNew[t.nHabitatID] = HD.freeHabitat(t.nHabitatID, tHabNew) t.nHabitatID = tHabNew[t.nHabitatID] end
+      if t.nHabitatID then
+        if not tHabNew[t.nHabitatID] then tHabNew[t.nHabitatID] = HD.freeHabitat(t.nHabitatID, tHabNew) end
+        t.nHabitatID = tHabNew[t.nHabitatID]
+      end
       HD.colours(t)
-      if type(t.sPropName) ~= "string" or not t.vPos or not t.vDir then error("a gate without its place") end
+      if not HD.plainName(t.sPropName) or not t.vPos or not t.vDir then error("a gate without its place") end
       local o = hb:CreateNewAttachableProp(t)   -- (its data at once: unlike a post or a panel, it cannot be filled afterwards)
       if not o then error("no such gate: " .. t.sPropName) end
       tNewProps[#tNewProps + 1] = { id = id, o = o }
@@ -3596,6 +3767,7 @@ local function applyBarrier(a, bLocal)
   if a[2] ~= "" then
     for _, t in ipairs((decList(a[2]))) do
       local id = t.nEntityID t.nEntityID = nil
+      HD.fenceKind(t.sBoundaryType)
       local o = hb:CreateNewControlPost() o:FillData(t) bcl:AddControlPost(o)
       tNew[#tNew + 1] = { id = id, o = o }
     end
@@ -3606,7 +3778,11 @@ local function applyBarrier(a, bLocal)
   pairsOf(a[12], function(sOld, t)
     -- (the game turns the posts next to a change a little: one that is not here is no reason to refuse the fence)
     local okO, o = pcall(existing, sOld)
-    if not okO then L("a changed post is not here: " .. tostring(sOld)) return end
+    if not okO then
+      if not t.vPos or (t.vPos - pv(sOld:sub(2))):Length() > 0.02 then error(o) end
+      L("a changed post is not here: " .. tostring(sOld)) return
+    end
+    HD.fenceKind(t.sBoundaryType)
     if t.nEntityID then tChg[t.nEntityID] = o end
     t.nEntityID = nil
     local n = hb:CreateNewControlPost() n:FillData(t) bcl:ChangeControlPost(o, n)
@@ -3622,12 +3798,13 @@ local function applyBarrier(a, bLocal)
       t.oAttachedProp = d.oAttachedProp
       for _, p in ipairs(tNewProps) do if p.id == t.idoAttachedProp then t.oAttachedProp = p.o end end
     end
-    t.nEntityID, t.idoAttachedProp = nil, nil
+    t.nEntityID, t.idoAttachedProp, t.sGate, t.vGate, t.vGateDir = nil, nil, nil, nil, nil
     if t.nLeftHabitatID then t.nLeftHabitatID = tHabNew[t.nLeftHabitatID] or d.nLeftHabitatID end
     if t.nRightHabitatID then t.nRightHabitatID = tHabNew[t.nRightHabitatID] or d.nRightHabitatID end
     t.oStartControlPost, t.oEndControlPost = post(t.idoStartControlPost, t.vBasePosStart), post(t.idoEndControlPost, t.vBasePosEnd)
     t.idoStartControlPost, t.idoEndControlPost = nil, nil
     HD.colours(t)
+    HD.fenceKind(t.sBoundaryType)
     local n = hb:CreateNewPanel() n:FillData(t) bcl:ChangePanel(o, n)
     nChg = nChg + 1
   end)
@@ -3644,7 +3821,9 @@ local function applyBarrier(a, bLocal)
         if not t.oAttachedProp then error("no gate for a panel") end
         t.idoAttachedProp = nil
       end
+      t.sGate, t.vGate, t.vGateDir = nil, nil, nil
       HD.colours(t)
+      HD.fenceKind(t.sBoundaryType)
       local o = hb:CreateNewPanel() o:FillData(t) bcl:AddPanel(o)
       tNewPanels[#tNewPanels + 1] = { id = id, o = o }
     end
@@ -3656,7 +3835,7 @@ local function applyBarrier(a, bLocal)
   if a[7] and a[7] ~= "" then for _, id in ipairs((decList(a[7]))) do HD.gateOff(hb, bcl, existing(id), tGone) end end
   if a.fnEdit then a.fnEdit(bcl, hb, all) end   -- (the tests: what the tool of the game does)
   -- (as the tool of the game does before it shows its change)
-  if (a.fnEdit or #tNewProps > 0) and bcl.RefreshAdjacentPosts then bcl:RefreshAdjacentPosts() end
+  if (a.fnEdit or bMoved or #tNewProps > 0) and bcl.RefreshAdjacentPosts then bcl:RefreshAdjacentPosts() end
   if a[8] and #a[8] + #(a[9] or "") + #(a[10] or "") + #(a[11] or "") > 0 then HD.applyRoofs(a, hb, bcl) end
   h:EndVolumeModificationsBlock()
   local fPreview, fCommit = bLocal and undo.PreviewChangeList or prevPreview, bLocal and undo.CommitPreview or prevCommit
@@ -3979,10 +4158,10 @@ HD.atTools(function()
             if a[1] == "OK" and a[2] == "HPRINT" then tStats.nPathSame = (tStats.nPathSame or 0) + 1 end
             if a[1] == "OK" and a[2] == "LPRINT" then tStats.nLakeSame = (tStats.nLakeSame or 0) + 1 end
             if a[1] == "REFUSED" and a[2] == "PARTS" and tostring(a[3]):sub(1, 6) == "a ride" then uncovered("a selection with a ride the other game could not move") end
-            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "PIPE" then uncovered("a water pipe the other game could not join: " .. s:sub(1, 80)) end
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "PIPE" and a[3] ~= "synchronising" then uncovered("a water pipe the other game could not join: " .. s:sub(1, 80)) end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "LAKEOP" or a[2] == "LPRINT") then uncovered("a lake the other game did not cut or join the same way: " .. s:sub(1, 80)) end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "HANDLES" or a[2] == "HPRINT" or a[2] == "CHUNKS") then tStats.nPathDiff = (tStats.nPathDiff or 0) + 1 uncovered("a path the other game did not change the same way: " .. s:sub(1, 80)) end
-            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "BARRIER" and MPZ.sLastBarrier and api.time.GetTotalTimeUnscaled() - MPZ.sLastBarrier < 10 then MPZ.sLastBarrier = nil uncovered("a fence the other game could not build: " .. s:sub(1, 80)) end
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "BARRIER" and a[3] ~= "synchronising" then uncovered("a fence the other game could not build: " .. s:sub(1, 80)) end
             if a[2] == "PLACE" and tonumber(a[3]) then
               if a[1] == "OK" then idsOf(k)[tonumber(a[3])] = tonumber(a[4]) end
               answered(k, { tonumber(a[3]) })
@@ -4087,6 +4266,7 @@ MPZ.Coop.Uninstall = function()
   MPZ.bCoop = nil
   -- (the tasks end at their next frame: what they would hold until then is let go now)
   tLoc, HD.tBat, HD.tPlus, HD.tUndoAsk = nil, nil, {}, {}
+  HD.tRoofs, C.roofs = {}, nil
 end
 MPZ.Coop.tInject = tInject
 MPZ.bCoop = true

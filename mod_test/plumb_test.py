@@ -73,4 +73,4 @@ a.g.MPZ.bCoopMute = True; e('place(70,0,70)'); a.g.MPZ.bCoopMute = None; check('
 b.L.execute('MPZ.PlumbSync.Uninstall()'); b.L.eval('place(1,2,3)'); check('stopped: nothing is sent, nothing received', b.g.take() == '' and b.g.MPZ.Coop.H.PIPE is None)
 a, b = Game(100), Game(5000); [x.g.node(2, 80, 1, 80) for x in (a, b)]; a.L.eval('P:PlumbingAddPipe(at(2,80,80), at(1,50,0))'); m = a.g.take(); r = b.g.recv(m)
 check('a junction of the saved zoo, joined to nothing yet', r == 'OK|PIPE|ADD' and '1 pipes' in b.text(), (m, r))
-print('%d / %d' % (ok, n)); raise SystemExit(ok != n)
+print('%d / %d reussis' % (ok, n)); raise SystemExit(ok != n)

@@ -79,7 +79,7 @@ A lost connection reconnects by itself, and the guest receives the host's zoo ag
 | **Settings** | Names, opening / closing, heaters, food, contraception, sandbox options... |
 | **Animals** | Positions, names, sale, release, quarantine, boxing. Births, deaths and diseases are decided by the host's game |
 | **Zoo** | Rating, reputation, conservation rating, target number of guests |
-| **Anything else that is built** | Rails, lakes, habitat gates, roof pillars, park zones, wild territories: the builder's zoo is sent to everybody once they are done (about 25 s) |
+| **Anything else that is built** | What the mod cannot describe to the other games yet (wild territories for example): the builder's zoo is sent to everybody once they are done (about 25 s) |
 
 ## Known limitations
 
