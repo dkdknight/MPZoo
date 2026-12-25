@@ -29,7 +29,14 @@ for pc in (1, 2):
     val(pc, 'MPZ.TG.DelAll(1)'); time.sleep(2); same('PC%d demolishes the habitat and its roof' % pc, lambda g, r: r == r0 and g.startswith('%dh' % (nH - 1))); undo(pc); same('... undone', lambda g, r: r == r1)
     val(3 - pc, 'MPZ.TG.DelRoof(1)'); time.sleep(1.5); same('... and removes it', lambda g, r: r == r0)
     H = 'MPZ.TG.High(1)'
-    for what, code in (('makes a panel higher', 'MPZ.TG.ChangePanel(1,3,1)'), ('moves a post', 'MPZ.TG.MovePost(1,5,0.6)'), ('changes what a panel is made of', "MPZ.TG.Kind(1,3,'ChainLink')")):
+    for what, code in (('makes a panel higher', 'MPZ.TG.ChangePanel(1,3,1)'), ('moves a post', 'MPZ.TG.MovePost(1,5,0.6)'), ('changes what a panel is made of', "MPZ.TG.Kind(1,3,'ChainLink')"), ('changes what the whole fence is made of', "MPZ.TG.Multi(1,'Type','Wood_Logs')"), ('paints the whole fence', "MPZ.TG.Multi(1,'Colour')")):
         h0 = val(pc, H); val(pc, code); time.sleep(2.5); h = both(H); check('PC%d %s' % (pc, what), h[0] == h[1] != h0, (h0,) + h)
         undo(pc); time.sleep(1); h = both(H); check('... undone', h == (h0, h0), h)
+for pc in (1, 2):   # a whole habitat moved with its gate (the change list does not tell the gate)
+    g0, h0 = val(pc, G), val(pc, H)
+    for d in ('-1,0,2', '0,-1,2', '1,0,2', '0,1,2'):   # (the game refuses a place that is taken)
+        val(pc, "MPZ.TG.Multi(1,'Move',%s)" % d); time.sleep(2.5)
+        if val(pc, H) != h0: break
+    h = both(H); a, _ = same('PC%d moves a whole habitat with its gate' % pc, lambda g, r: g != g0); check('... the same fence', h[0] == h[1] != h0, (h0,) + h)
+    undo(pc); same('... undone', lambda g, r: g == g0)
 check('without sending the zoo', val(2, 'MPZ.Link.nSyncs') == sy and both('tostring(MPZ.Link.tShareAt ~= nil)') == ('false', 'false')); same_parts('the same parts'); check('both games hold', alive(1) and alive(2)); summary(t0)

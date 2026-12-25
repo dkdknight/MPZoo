@@ -1691,6 +1691,19 @@ C.roofs = function(b)
     end
   end
 end
+-- How far a selection of fences is pulled, in height: only some of its posts follow it, so the others are told (HD.selMoved). Called at
+-- each frame while the tool is in hand: the last one is kept, for the change list it was made for.
+do
+  local hb = api.world.GetWorldAPIs().habitatboundary
+  local prev = hb and hb.MultiSelectMove   -- (not rawget: the game puts its functions in this table when they are first asked for)
+  if type(prev) == "function" then
+    tVolPrev["hb:MultiSelectMove"] = prev
+    rawset(hb, "MultiSelectMove", function(self, tSel, v, e, ...)
+      if not bStop and not bRemote then pcall(function() HD.selLast = { b = e.oHabitatBoundaryChangeList, y = v:GetY() } end) end
+      return prev(self, tSel, v, e, ...)
+    end)
+  end
+end
 -- the data of a roof, flat: "d" + the name; its colours as those of a panel (HD.colours)
 HD.roofData = function(t)
   local d = {}
@@ -1919,7 +1932,7 @@ rawset(undo, "CommitPreview", function(pt, ...)
                 local d = v:GetAllData()
                 t["id" .. k] = d.nEntityID
                 -- (where its gate stands: a gate that was moved is in no list of this change)
-                if k == "oAttachedProp" then t.sGate, t.vGate, t.vGateDir = d.sPropName, d.vPos, d.vDir end
+                if k == "oAttachedProp" then t.sGate, t.vGate, t.vGateDir = d.sPropName, d.vPos, d.vDir t.nMoveY = HD.selLast and HD.selLast.b == b and HD.selLast.y or nil end
               elseif k == "tFlexiColours" and ty == "table" then   -- (the colours: "fx", the type of the key, the key)
                 for x, c in pairs(v) do
                   local tc = type(c)
@@ -3619,6 +3632,68 @@ HD.gateMoved = function(a, hb, bcl, tAll, at)
     end
   end
 end
+-- A selection of fences moved with a gate in it: the change list tells the panels and the posts, not the gate (seen 25/12/2026: it stayed
+-- where it was in the other games). The game's own function moves the same selection here, and the panels must come out the same.
+HD.selMoved = function(a, hb, bcl, existing, at)
+  if not a[13] or a[13] == "" or not a[12] or a[12] == "" then return end
+  local V = require("Vector3")
+  local function flat(v) return V:new(v:GetX(), 0, v:GetZ()) end
+  local t, tP, vOff, q, nY = decList(a[13]), decList(a[12]), nil, nil, 0
+  for i = 1, #t - 1, 2 do
+    local n = t[i + 1]
+    if type(t[i]) == "string" and type(n) == "table" and n.vGate and n.vBasePosStart and n.vBasePosEnd then
+      local d = existing(t[i]):GetAllData()
+      if d.oAttachedProp then
+        local v = flat(n.vGate - d.oAttachedProp:GetAllData().vPos)
+        if v:Length() > 0.03 then
+          if vOff and (vOff - v):Length() > 0.02 then error("gates moved in a way this game cannot do again") end
+          if type(n.nMoveY) == "number" and math.abs(n.nMoveY) < 1000 then nY = n.nMoveY end
+          vOff, q = vOff or v, { d.oAttachedProp:GetAllData(), d }
+        end
+      end
+    end
+  end
+  if not vOff then return end
+  local function moved(v, w) return (flat(w - v) - vOff):Length() < 0.02 end
+  local sel, nPosts = { tPanels = {}, tControlPosts = {}, tAttachableProps = {}, tRoofPillars = {}, tRoofs = {} }, 0
+  for i = 1, #tP - 1, 2 do
+    local n = tP[i + 1]
+    if type(tP[i]) == "string" and type(n) == "table" and n.vPos and moved(pv(tP[i]:sub(2)), n.vPos) then sel.tControlPosts[existing(tP[i])] = true nPosts = nPosts + 1 end
+  end
+  if nPosts == 0 then return end   -- (the gate was not quite at the same place here: nothing was moved)
+  for i = 1, #t - 1, 2 do
+    local n = t[i + 1]
+    if type(t[i]) ~= "string" or type(n) ~= "table" or not n.vBasePosStart or not n.vBasePosEnd then error("changed fence not understood") end
+    local o = existing(t[i])
+    local d = o:GetAllData()
+    -- (the panels at the edge of the selection only follow one of their posts)
+    if moved(d.vBasePosStart, n.vBasePosStart) and moved(d.vBasePosEnd, n.vBasePosEnd) or moved(d.vBasePosStart, n.vBasePosEnd) and moved(d.vBasePosEnd, n.vBasePosStart) then
+      sel.tPanels[o] = true
+      if d.oAttachedProp then sel.tAttachableProps[d.oAttachedProp] = true end
+    end
+  end
+  hb:MultiSelectMove(sel, V:new(vOff:GetX(), nY, vOff:GetZ()), HD.gateEdit(bcl, q[1].sPropName, q[1].vPos, q[1].vDir, q[2]))
+  -- what came out must be what the other player has: the panels, how high they are, the posts (a gate still tells its old place here)
+  local tNow, tPosts = {}, {}
+  for _, o in pairs(bcl:GetChangedPanels() or {}) do tNow[#tNow + 1] = o:GetAllData() end
+  for _, o in pairs(bcl:GetChangedNewControlPosts() or {}) do tPosts[#tPosts + 1] = o:GetAllData() end
+  local function near(x, y) return math.abs((x or 0) - (y or 0)) < 0.1 end
+  for i = 1, #t - 1, 2 do
+    local n, bSame = t[i + 1], false
+    for _, d in ipairs(tNow) do
+      if at(d.vBasePosStart, n.vBasePosStart) and at(d.vBasePosEnd, n.vBasePosEnd) and near(d.nWorldHeightStart, n.nWorldHeightStart) and near(d.nWorldHeightEnd, n.nWorldHeightEnd)
+          or at(d.vBasePosStart, n.vBasePosEnd) and at(d.vBasePosEnd, n.vBasePosStart) and near(d.nWorldHeightStart, n.nWorldHeightEnd) and near(d.nWorldHeightEnd, n.nWorldHeightStart) then bSame = true break end
+    end
+    if not bSame then error("the fences moved with a gate are not the same here: " .. v3(n.vBasePosStart)) end
+  end
+  for i = 1, #tP - 1, 2 do
+    local n, bSame = tP[i + 1], false
+    for _, d in ipairs(tPosts) do if at(d.vPos, n.vPos) then bSame = true break end end
+    -- (the posts beside the selection are only turned a little: one of them that is missing is not told)
+    if not bSame and moved(pv(tP[i]:sub(2)), n.vPos) then error("the posts moved with a gate are not the same here") end
+  end
+  return true
+end
 -- that number for a new habitat, or another one when it is taken here
 HD.freeHabitat = function(n, tNew)
   local H, tUsed, nMax = api.world.GetWorldAPIs().habitat, {}, n
@@ -3685,6 +3760,9 @@ HD.applyRoofs = function(a, hb, bcl)
   for i = 1, #t - 1, 2 do bcl:ChangeRoofPillar(old(t[i]), data(t[i + 1])) end
 end
 local function applyBarrier(a, bLocal)
+  -- (a copy: the host passes the message it received on to the other guests, whole)
+  local tMsg = a
+  a = {} for k, v in pairs(tMsg) do a[k] = v end
   -- every post and panel that can be reached: those of the habitats, those made in this session, and what is joined to them
   local tAll
   local function all() tAll = tAll or allFences() return tAll end
@@ -3745,8 +3823,10 @@ local function applyBarrier(a, bLocal)
       else tHabNew[n] = api.world.GetWorldAPIs().habitat:GetHabitatIDFromEntityID(HD.habitatAt(sKey)) end
     end
   end
+  -- (made by the game's own function: not made a second time)
   local bMoved = HD.gateMoved(a, hb, bcl, all(), fenceAt)
-  if bMoved then a[2], a[3], a[4], a[5], a[12], a[13] = "", "", "", "", "", "" end   -- (made by the game's own function)
+  if bMoved then a[2], a[3], a[4], a[5], a[12], a[13] = "", "", "", "", "", ""
+  elseif HD.selMoved(a, hb, bcl, existing, fenceAt) then bMoved = true a[12], a[13] = "", "" end
   if a[6] and a[6] ~= "" then
     for _, t in ipairs((decList(a[6]))) do
       if not hb.CreateNewAttachableProp or not bcl.AddAttachableProp then error("no gates in this version of the game") end
@@ -3797,7 +3877,7 @@ local function applyBarrier(a, bLocal)
       t.oAttachedProp = d.oAttachedProp
       for _, p in ipairs(tNewProps) do if p.id == t.idoAttachedProp then t.oAttachedProp = p.o end end
     end
-    t.nEntityID, t.idoAttachedProp, t.sGate, t.vGate, t.vGateDir = nil, nil, nil, nil, nil
+    t.nEntityID, t.idoAttachedProp, t.sGate, t.vGate, t.vGateDir, t.nMoveY = nil, nil, nil, nil, nil, nil
     if t.nLeftHabitatID then t.nLeftHabitatID = tHabNew[t.nLeftHabitatID] or d.nLeftHabitatID end
     if t.nRightHabitatID then t.nRightHabitatID = tHabNew[t.nRightHabitatID] or d.nRightHabitatID end
     t.oStartControlPost, t.oEndControlPost = post(t.idoStartControlPost, t.vBasePosStart), post(t.idoEndControlPost, t.vBasePosEnd)
@@ -3820,7 +3900,7 @@ local function applyBarrier(a, bLocal)
         if not t.oAttachedProp then error("no gate for a panel") end
         t.idoAttachedProp = nil
       end
-      t.sGate, t.vGate, t.vGateDir = nil, nil, nil
+      t.sGate, t.vGate, t.vGateDir, t.nMoveY = nil, nil, nil, nil
       HD.colours(t)
       HD.fenceKind(t.sBoundaryType)
       local o = hb:CreateNewPanel() o:FillData(t) bcl:AddPanel(o)
@@ -4266,6 +4346,7 @@ MPZ.Coop.Uninstall = function()
   MPZ.bCoop = nil
   -- (the tasks end at their next frame: what they would hold until then is let go now)
   tLoc, HD.tBat, HD.tPlus, HD.tUndoAsk = nil, nil, {}, {}
+  HD.selLast = nil
   HD.tRoofs, C.roofs = {}, nil
 end
 MPZ.Coop.tInject = tInject

@@ -87,7 +87,7 @@ G.DelAll = function(n)
   return "asked"
 end
 -- a whole habitat selected (fence, gate, pillars), then changed as the tool does: "Move" (x, z), "Type" (the kind), "Smooth" (0 or 1)
-G.Multi = function(n, sWhat, x, z)
+G.Multi = function(n, sWhat, x, z, y)
   local nID, _, g = G.Hab(n)
   local V = require("Vector3")
   local t = hb:GetBoundaryObjectsForHabitat(nID)
@@ -96,9 +96,15 @@ G.Multi = function(n, sWhat, x, z)
   MPZ.sLastBarrierMsg = nil
   MPZ.Coop.LocalBarrier("BARRIER||||", function(bcl)
     local e = edit(bcl, g.d.vPos, g.d.vDir)
-    if sWhat == "Move" then hb:MultiSelectMove(t, V:new(x, 0, z), e)
+    if sWhat == "Move" then hb:MultiSelectMove(t, V:new(x, y or 0, z), e)
     elseif sWhat == "Type" then hb:MultiSelectChangeType(t, x, e)
-    elseif sWhat == "Colour" then hb:MultiSelectChangeFlexiColourValue(t, e, x, V:new(1, 0.2, 0.1))
+    elseif sWhat == "Colour" then hb:MultiSelectChangeFlexiColourValue(t, e, x or next(hb:GetFlexiColoursFromSelection(t)), V:new(1, 0.2, 0.1))
+    elseif sWhat == "Raise" then hb:MultiSelectRaise(t, x, e)
+    elseif sWhat == "Lower" then hb:MultiSelectLowerBottom(t, x, e)
+    elseif sWhat == "Angles" then hb:MultiSelectChangeHeightAngles(t, e, x, z)
+    elseif sWhat == "Windows" then hb:MultiSelectChangeWindowDists(t, e, x, z)
+    elseif sWhat == "Mode" then hb:MultiSelectChangePanelMode(t, e, x)
+    elseif sWhat == "Extra" then hb:MultiSelectChangeSingleSidedExtra(t, e, x, z)
     else hb:MultiSelectChangeSmoothness(t, e, x) end
     local r = {}
     for _, q in ipairs({ "GetAddedPanels", "GetRemovedPanels", "GetChangedPanels", "GetAddedControlPosts", "GetRemovedControlPosts", "GetChangedNewControlPosts", "GetAddedAttachableProps", "GetRemovedAttachableProps", "GetChangedNewRoofPillars" }) do
@@ -148,7 +154,7 @@ G.High = function(n)
   local function col(d) for k, v in pairs(d.tFlexiColours or {}) do local q = tostring(k) .. (type(v) == "table" and "{}" or type(v) == "userdata" and "u" or string.format("%.6s", tostring(v)):gsub("[(]", "")) sC[q] = (sC[q] or 0) + 1 end end
   for _, x in ipairs(nth(n, "tPanels")) do local d = x.d a = a + d.nWorldHeightStart + d.nWorldHeightEnd b = b + d.vBasePosStart:GetX() + d.vBasePosEnd:GetX() tK[d.sBoundaryType] = (tK[d.sBoundaryType] or 0) + 1 end
   for _, x in ipairs(nth(n, "tControlPosts")) do a = a + x.d.nWorldHeight b = b + x.d.vPos:GetX() end
-  for _, x in ipairs(nth(n, "tPanels")) do nS = nS + (x.d.nSmoothness or 0) col(x.d) end
+  for _, x in ipairs(nth(n, "tPanels")) do nS = nS + (x.d.nSmoothness or 0) + 7 * (x.d.nHeightAngleStart or 0) + 11 * (x.d.nHeightAngleEnd or 0) + 13 * (x.d.nWindowCutDistFromBase or 0) + 17 * (x.d.nWindowCutDistFromTop or 0) + 19 * (x.d.nPanelMode or 0) + 23 * (x.d.nBoundaryExtraFlags or 0) + (x.d.vBasePosStart:GetY() + x.d.vBasePosEnd:GetY()) / 10 col(x.d) end
   for _, x in ipairs(nth(n, "tControlPosts")) do col(x.d) end
   for k, c in pairs(tK) do r[#r + 1] = k .. c end table.sort(r)
   local q = {}
