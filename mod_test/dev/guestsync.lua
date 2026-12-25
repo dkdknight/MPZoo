@@ -14,7 +14,7 @@
 if MPZ.GuestSync and MPZ.GuestSync.Uninstall then pcall(MPZ.GuestSync.Uninstall) end
 local W = api.world.GetWorldAPIs()
 local G, P, A, T = W.guests, W.park, W.animals, W.transform
-local M = { nSent = 0, nRecv = 0, nAsked = 0, nPeriod = 2, tHost = {}, tWant = {}, tPrev = {} }
+local M = { nSent = 0, nRecv = 0, nAsked = 0, nPeriod = 2, tHost = {}, tWant = {}, tSentAt = {}, tPrev = {} }
 MPZ.GuestSync = M
 MPZ.nGuestGen = (MPZ.nGuestGen or 0) + 1
 local nGen = MPZ.nGuestGen
@@ -374,8 +374,11 @@ M.Step = function()   -- one look, every 2 s (at once when a window opens)
   end
   local r = {}
   for q, t in pairs(M.tWant) do
-    if now() - t > 6 then M.tWant[q] = nil elseif #r < 4 then r[#r + 1] = esc(q) end
+    if now() - t > 6 then M.tWant[q], M.tSentAt[q] = nil, nil else r[#r + 1] = q end
   end
+  -- (four at a time, those asked the longest ago first: none is left out when many are open)
+  table.sort(r, function(a, b) local x, y = M.tSentAt[a] or 0, M.tSentAt[b] or 0 if x ~= y then return x < y end return a < b end)
+  for i = #r, 1, -1 do if i > 4 then r[i] = nil else M.tSentAt[r[i]] = now() r[i] = esc(r[i]) end end
   for q, x in pairs(M.tHost) do if q:find("^[Q@]") and now() - x.nAt > 120 then M.tHost[q] = nil end end
   if not host("IN") then MPZ.Coop.N.send("GUESTQ|ALL") return end
   habitats(r)
