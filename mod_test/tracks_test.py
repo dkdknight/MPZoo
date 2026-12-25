@@ -19,7 +19,9 @@ package.preload["Editors.Track.TrackEditCostCalculator"] = function() return Cos
 local function jp(p, r, t) return { p = p, r = r, t = t, GetPos = function(s) return s.p end, GetYawPitchRoll = function(s) return s.r end, GetTwist = function(s) return s.t end, Reversed = function(s) return jp(s.p, s.r, s.t) end } end
 local nId, SEC, TRACKS = nOff, {}, {}
 local function selOf(track, ids) return { track = track, ids = ids, GetTrack = function(s) return s.track end, GetLength = function(s) return #s.ids end, GetSection = function(s, i) return s.ids[i] end,
-  GetSelectionStartJoinPoint = function(s) return SEC[s.ids[1]].b end, GetSelectionEndJoinPoint = function(s) return SEC[s.ids[#s.ids]].a end } end
+  -- (the near end of a selection and its far end; the first end of a piece is the far one, unless the selection goes backwards)
+  GetEndIndex = function(s) return s.bRev and 1 or 2 end,
+  GetSelectionStartJoinPoint = function(s) return s.bRev and SEC[s.ids[1]].a or SEC[s.ids[1]].b end, GetSelectionEndJoinPoint = function(s) return s.bRev and SEC[s.ids[#s.ids]].b or SEC[s.ids[#s.ids]].a end } end
 local function new(track, a, b, el, params) assert(ELS[el], "THE GAME STOPS") nId = nId + 1 SEC[nId] = { track = track, a = a, b = b, el = el, params = params } return selOf(track, { nId }) end
 local function known(x) return assert(SEC[x], "THE GAME STOPS") end
 local function add(sel) for i = #sel.ids, 1, -1 do table.insert(sel.track.list, sel.ids[i]) end end
@@ -77,6 +79,7 @@ play(A, B, 'a station placed', 'local t=K.CreateHolder("Train") K.AddSelectionIm
 play(B, A, 'a piece added by the other player, with its curve and its twist', 'K.AddSelection(h,K.CreateSelection(T(),P(16.123456789,1,0),P(28.1,1.5,0,0.25),"std",{[1]=0.333333333,[4]=12.5}),1,true,false)')
 play(A, B, 'two pieces in one change', 'K.AddSelection(h,K.CreateSelection(T(),P(28.1,1.5,0),P(40,1,0),"std",{[1]=0,[4]=12}),1,false,false) K.AddSelection(h,K.CreateSpecial(T(),{P(40,1,0),P(44,1,0)},"gate",{},{[4]=4}),1,false,false)')
 play(A, B, 'a piece replaced', 'local x=K.CreateSelectionOfWholeTrack(T()) x=K.NewSelection(x,1-3,1-4) K.ReplaceSelection(h,x,K.CreateSelection(T(),P(16.123456789,1,0),P(28.1,1.5,0),"std",{[1]=0.5,[4]=12.5}),2,false)')
+play(A, B, 'a piece replaced, taken backwards: the same way round in the other game', 'local x=K.CreateSelectionOfWholeTrack(T()) x=K.NewSelection(x,0,1-4) local r=K.ReverseSelection(x) r.bRev=true K.ReplaceSelection(h,r,r,2,false)')
 play(B, A, 'two pieces in a row removed', 'local x=K.CreateSelectionOfWholeTrack(T()) K.RemoveSelection(h,K.NewSelection(x,-1,-2))')
 play(A, B, 'the ride moved', 'local c=h.CreateCompositeObject() K.MoveTrack(h,c,T()) c.at="6 2 8"')
 p = A.eval('MPZ.TrackMsg.Print(T())'); check('the print of the track: the same here, another one is refused', B.eval('recv')('RPRINT|6 2 8|' + p).startswith('OK') and B.eval('recv')('RPRINT|6 2 8|9,9').startswith('REFUSED'))

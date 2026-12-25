@@ -12,15 +12,19 @@ local M = {}
 MPZ.TrackMsg = M
 local W = api.world.GetWorldAPIs()
 local MAXP = 400                             -- pieces of one message
-local function f9(x) return string.format("%.9g", x) end
+local function f9(x) return string.format("%.9g", x == 0 and 0 or x) end   -- (0, never -0)
 local function db() return require("Editors.Track.TrackedRideDatabaseQuery") end
 local function clean(s) return type(s) == "string" and #s > 0 and #s < 80 and not s:find("[^%w_%-%.]") end
 local function ends(p)
   local v, r = p:GetPos(), p:GetYawPitchRoll()
   return table.concat({ f9(v:GetX()), f9(v:GetY()), f9(v:GetZ()), f9(r:GetX()), f9(r:GetY()), f9(r:GetZ()), f9(p:GetTwist()) }, ",")
 end
--- The two ends of a piece alone, always read the same way whatever the selection it was in.
-function M.Ends(one) return one:GetSelectionEndJoinPoint(true), one:GetSelectionStartJoinPoint(false) end
+-- The two ends of a piece alone, from its own first end to its own second, whichever way the selection it was in went (a station
+-- read the other way round would have its trains leave backwards).
+function M.Ends(one)
+  if one:GetEndIndex(1) == 1 then return one:GetSelectionStartJoinPoint(true), one:GetSelectionEndJoinPoint(false) end
+  return one:GetSelectionEndJoinPoint(true), one:GetSelectionStartJoinPoint(false)
+end
 -- The piece number i of a selection, as a selection of its own. (Never CreateSelectionOfSingleSection: it takes the number of an
 -- object of the world, and stops the game when given a piece: 25/12/2026.)
 function M.One(sel, i)
@@ -51,7 +55,7 @@ local function sign(s)
   local _, el, a, b = s:match("^(%a)!([^!]*)!([^!]*)!([^!]*)!")
   local function at(e) local x, y, z = e:match("([^,]+),([^,]+),([^,]+)") return string.format("%.2f,%.2f,%.2f", tonumber(x) + 0.0, tonumber(y) + 0.0, tonumber(z) + 0.0):gsub("%-0%.00", "0.00") end
   local p, q = at(a), at(b)
-  return el .. "@" .. (p < q and p .. "/" .. q or q .. "/" .. p)
+  return el .. "@" .. p .. "/" .. q
 end
 M.Sign = sign
 function M.Print(track)
