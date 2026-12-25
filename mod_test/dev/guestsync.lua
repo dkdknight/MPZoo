@@ -19,7 +19,7 @@ MPZ.GuestSync = M
 MPZ.nGuestGen = (MPZ.nGuestGen or 0) + 1
 local nGen = MPZ.nGuestGen
 local bHost = not MPZ.sCoopPeer
-local C, F = W.money, W.facilities
+local C, F, D = W.money, W.facilities, W.scenery_guests
 local function L(s) MPZ.log("GUESTS " .. tostring(s)) end
 local function now() return api.time.GetTotalTimeUnscaled() end
 
@@ -183,6 +183,18 @@ local function about(q)
     local t = C:GetSummaryForAllQuarters({}, {}, 0)   -- (as the window of the finances calls it)
     return pack(t)
   end
+  local nCount, nPeriod = q:match("^@L;(%d+);(%d+)$")   -- (an objective about the profit)
+  nCount, nPeriod = tonumber(nCount), tonumber(nPeriod)
+  if nCount then
+    if nCount < 1 or nCount > 40 or nPeriod < 1 or nPeriod > 40 then return nil end
+    local t = C:GetSummaryForLastNQuarters(nCount, nPeriod)
+    return type(t) == "table" and pack(t) or nil
+  end
+  local nBox = tonumber(q:match("^@D;(%d+)$"))   -- (a donation box: its number in this game)
+  if nBox then
+    if not MPZ.Coop.Exists(nBox) or not W.scenery:IsDonationsBox(nBox) then return nil end
+    return pack(D:GetDonationBoxSpeciesThisSeason(nBox) or {}, D:GetDonationBoxSeasonTrivia(nBox) or {})
+  end
   local sShop = q:match("^@S;(.+)$")
   if sShop then
     local e = atKey(sShop)
@@ -326,6 +338,14 @@ if not bHost then
     end
     for _, y in pairs(own[1]) do for _, q in pairs(type(y) == "table" and y or {}) do if type(q) == "table" then for k in pairs(tLines) do if q[k] == nil then q[k] = 0 end end end end end
   end)
+  hookOver(C, "GetSummaryForLastNQuarters", function(own, n, nPeriod)
+    if type(own[1]) ~= "table" or math.type(n) ~= "integer" or math.type(nPeriod) ~= "integer" then return end
+    local x = asked("@L;" .. n .. ";" .. nPeriod)
+    if x then own[1] = over(copy(own[1]), x.t[1]) end
+  end)
+  local function box(id) local n = type(id) == "number" and MPZ.Coop.TheirId(1, id) return n and asked("@D;" .. tostring(n)) end
+  hookOver(D, "GetDonationBoxSpeciesThisSeason", function(own, id) local x = type(own[1]) == "table" and box(id) if x then own[1] = copy(x.t[1]) end end)
+  hookOver(D, "GetDonationBoxSeasonTrivia", function(own, id) local x = type(own[1]) == "table" and box(id) if x and type(x.t[2]) == "table" then own[1] = over(copy(own[1]), x.t[2]) end end)
   hookOver(F, "GetSeasonTrivia", function(own, e)   -- (the last one, the day it opened, is this game's)
     local k = keyOf(e)
     local x = k and asked("@S;" .. k)

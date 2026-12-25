@@ -21,6 +21,13 @@ class Game:
           GetSummaryForAllQuarters = function(_, t, a, n) if type(n) ~= "number" then error("THE GAME STOPS") end for y = 1, 2 do t[y] = {} for q = 1, 4 do if y * 4 + q <= (LASTQ or 12) then t[y][q] = sum(N + y * 10 + q) if ONLY then t[y][q][ONLY] = N end a[#a + 1] = y * 4 + q end end end return t, a, 2, 8, 1, 4 end }
         -- (as the window of the finances: each line of the last season is added up over all of them, a missing one is an error)
         function addUp() local t = MON:GetSummaryForAllQuarters({}, {}, 0) local s = 0 for _, k in ipairs({ "nShops", ONLY or "nWages", "Animal_Host" }) do for _, y in pairs(t) do for _, q in pairs(y) do s = s + q[k] end end end return s end
+        MON.GetSummaryForLastNQuarters = function(_, n, p) if p <= 3 then return { nProfit = N * 100 + n * 10 + p, nWages = -N } end end
+        BOX = 40 + SH   -- (a donation box; each game has its own number for it)
+        local function isBox(id) if id ~= BOX then error("THE GAME STOPS") end end
+        DON = { GetDonationBoxSpeciesThisSeason = function(_, id) isBox(id) return { { sSpecies = "Boar", nAmount = N }, N > 500 and { sSpecies = "Lynx", nAmount = N * 2 } or nil } end,
+          GetDonationBoxSeasonTrivia = function(_, id) isBox(id) return { nLastDonation = N, nLargestDonation = N * 3, nNumLastSeasonDonations = 4 } end }
+        function donations() return dump(DON:GetDonationBoxSpeciesThisSeason(BOX)) .. dump(DON:GetDonationBoxSeasonTrivia(BOX)) end
+        function profit() local r = "" for p = 1, 4 do r = r .. dump(MON:GetSummaryForLastNQuarters(1, p)) end return r end
         FAC = { GetAllExhibitEntityIDs = function() return { 72 + SH } end, GetUIFacilityData = function() return { [71 + SH] = { nUsage = 0.5, sName = "here " .. SH, nSales = N * 9, nRevenue = N * 5 } } end,
           GetSeasonTrivia = function(_, e) ASKED = (ASKED or 0) + 1 if e ~= 71 + SH then error("THE GAME STOPS") end return N, { nSales = N, nRevenue = N * 3 }, { nSales = 1, nRevenue = N }, { nSales = N * 9, nRevenue = N * 5 }, "opened here " .. SH end }
         RAWM, RAWF = {}, {} for k, f in pairs(MON) do RAWM[k] = f end for k, f in pairs(FAC) do RAWF[k] = f end
@@ -29,11 +36,11 @@ class Game:
         function sales() local a, b, c, d, o = FAC:GetSeasonTrivia(71 + SH) return a .. dump(b) .. dump(c) .. dump(d), o end
         RAWG = {} for k, f in pairs(G) do RAWG[k] = f end
         P = { GetParkVisitorSeasonStats = function() return N * 2, 0, N * 9, N * 3 end, GetTimeOfMonth = function() return date(NOW + 2) end }
-        api = { world = { GetWorldAPIs = function() return { guests = G, park = P, habitat = { GetHabitats = function() return { 70 + SH } end, GetAnimalsInHabitat = function() return { 500 + SH, 501 + SH } end }, facilities = FAC, money = MON, exhibits = { EntityIsExhibitAnimal = function(_, e) return EX[e] ~= nil end, ExhibitAnimalEntityIDToUID = function(_, e) if not EX[e] then error("THE GAME STOPS") end return EX[e] end, GetAnimalsInExhibit = function() local r = {} for e in pairs(EX) do r[#r + 1] = { nEntityID = e } end return r end }, animalsDataHelpers = { GetAllAnimalEntities = function() local r = {} for e in pairs(BRAINS) do r[#r + 1] = e end return r end },
+        api = { world = { GetWorldAPIs = function() return { guests = G, park = P, habitat = { GetHabitats = function() return { 70 + SH } end, GetAnimalsInHabitat = function() return { 500 + SH, 501 + SH } end }, facilities = FAC, money = MON, scenery_guests = DON, scenery = { IsDonationsBox = function(_, id) return id == BOX end }, exhibits = { EntityIsExhibitAnimal = function(_, e) return EX[e] ~= nil end, ExhibitAnimalEntityIDToUID = function(_, e) if not EX[e] then error("THE GAME STOPS") end return EX[e] end, GetAnimalsInExhibit = function() local r = {} for e in pairs(EX) do r[#r + 1] = { nEntityID = e } end return r end }, animalsDataHelpers = { GetAllAnimalEntities = function() local r = {} for e in pairs(BRAINS) do r[#r + 1] = e end return r end },
             animals = { HasAnimalBrain = function(_, e) return BRAINS[e] ~= nil end, EntityIDToAnimalGUID = function(_, e) if not BRAINS[e] then error("THE GAME STOPS") end return BRAINS[e] end },
             transform = { HasTransform = function(_, e) return FORMS[e] ~= nil end } } end },
           time = { GetTotalTimeUnscaled = function() return NOW end }, task = { Spawn = function(f) return coroutine.create(f) end, YieldFrame = coroutine.yield } }
-        MPZ = { log = function() end, sCoopPeer = PEER, tTasks = TASKS, Coop = { H = {}, N = { send = function(s) SENT[#SENT + 1] = s end } },
+        MPZ = { log = function() end, sCoopPeer = PEER, tTasks = TASKS, Coop = { H = {}, Exists = function(id) return id == BOX end, TheirId = function(k, id) if id == BOX then return 40 end end, N = { send = function(s) SENT[#SENT + 1] = s end } },
           SetSync = { PeekKey = function(e) return FORMS[e] end, PeekFind = function(k) for e, x in pairs(FORMS) do if x == k then return e end end end } }
         function frames(n) for i = 1, n do NOW = NOW + 0.05 for _, t in ipairs(TASKS) do if coroutine.status(t) ~= "dead" then local ok, e = coroutine.resume(t) if not ok then error(e) end end end end end
         function recv(s) local a = {} for p in (s .. "|"):gmatch("(.-)|") do a[#a + 1] = p end return MPZ.Coop.H[a[1]](a) end
@@ -80,6 +87,11 @@ check('the finances: seasons, whole history and species as in the host game', a.
 check('the sales of a shop as well; the day it opened stays its own', a.g.sales()[0] == h.g.sales()[0] and a.g.sales()[1] == 'opened here 1000', (a.g.sales(), h.g.sales()))
 check('the list of the facilities: the same sales, and its own names', a.g.list()[0] == h.g.list()[0] and a.g.list()[1] == 'here 1000', (a.g.list(), h.g.list()))
 check('the window of a shop reads once, when it opens: already those of the host, for a guest that never looked', b.g.sales()[0] == h.g.sales()[0], (b.g.sales(), h.g.sales()))
+a.g.donations(); a.g.profit(); net(h, [a, b], 1); a.g.donations(); a.g.profit(); net(h, [a, b], 5); d = [(x.g.donations(), x.g.profit()) for x in (h, a)]
+check('a donation box, under its number in each game: the same', d[0][0] == d[1][0] and 'Lynx' in d[1][0], d)
+check('an objective about the profit reads the same seasons', d[0][1] == d[1][1] and '555' in d[1][1], d)
+for q in ('@D;999', '@D;x', '@L;0;1', '@L;1;99', '@L;1;4', '@L;1', '@D;'): h.g.recv('GUESTQ|' + q)
+check('a question about a box or a season there is not: no answer, no error', h.g.MPZ.GuestSync.sErr is None, h.g.MPZ.GuestSync.sErr)
 h.L.execute('ONLY = "Animal_Host"'); a.L.execute('ONLY, LASTQ = "Animal_Here", 11'); a.g.money(); net(h, [a, b], 12); a.g.money(); net(h, [a, b], 1)
 try: r = a.g.addUp()
 except Exception as e: r = str(e)

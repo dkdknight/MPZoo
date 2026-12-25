@@ -7,8 +7,8 @@
   well as the thoughts shown for the entrance, a shop, an exhibit or a habitat. They are those of the host's game. The people seen
   walking in the zoo are still each game's own.
 - **New: the finances and the sales of the shops are those of the host for everybody**: this season, the seasons before, the whole
-  history with its graph, and what each shop sold, earned and cost, in its window and in the list of the facilities. Not shared
-  yet: the figures of a donation box, and an objective about the profit, which a guest may see with other numbers.
+  history with its graph, and what each shop sold, earned and cost, in its window and in the list of the facilities; the donation
+  boxes, and the seasons an objective about the profit counts, as well.
 - **Fixed: leaving a co-op game at the very moment an action of another player was being applied** left the preview of that action
   open for ever: no building tool worked any more, and the game stopped when a blueprint was taken in hand (found with two PCs).
   With a plant or another object in hand, the game could even stop at once.
