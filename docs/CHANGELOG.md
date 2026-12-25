@@ -29,6 +29,7 @@
   given up after 5 seconds when too much is still waiting.
 - **Fixed: leaving a co-op game at the very moment an action of another player was being applied** left the preview of that action
   open for ever: no building tool worked any more, and the game stopped when a blueprint was taken in hand (found with two PCs).
+  With a plant or another object in hand, the game could even stop at once.
 - Fixed: leaving a co-op game with a building in hand, then closing the tool, could leave its preview open and block the
   building tools until the zoo was loaded again.
 

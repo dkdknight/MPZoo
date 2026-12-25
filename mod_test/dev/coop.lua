@@ -1227,12 +1227,14 @@ rawset(undo, "IsOperationComplete", function(wt, ...)
   return tUndoPrev.IsOperationComplete(sl.ptReal and sl.wtPrev or wt, ...)
 end)
 do
-  -- (the parts of a preview that is not there: "none", where the game answers nil and its tools count them without a look)
+  -- (the parts of a preview that is not there: "none", where the game answers nil and its tools count them without a look.
+  -- Stays after the session, as MPZ.tUndoNil: the co-op left while the preview of an open tool was taken away stopped the
+  -- game at the next frame, two PCs, 25/12/2026)
   local pp = api.world.GetWorldAPIs().scenery_puppets
   local prev = pp and pp.PlacementIDToAllEntityIDs
-  if type(prev) == "function" then
-    HD.tPup = { pp, prev }
-    rawset(pp, "PlacementIDToAllEntityIDs", function(...) local r = prev(...) if r == nil then return {} end return r end)
+  if type(prev) == "function" and prev ~= MPZ.fnPartsNil then
+    MPZ.fnPartsNil = function(...) local r = prev(...) if r == nil then return {} end return r end
+    rawset(pp, "PlacementIDToAllEntityIDs", MPZ.fnPartsNil)
   end
 end
 rawset(undo, "CancelPreview", function(pt, ...)
@@ -3190,7 +3192,6 @@ MPZ.Coop.Uninstall = function()
   rawset(undo, "Undo", prevUndo) rawset(undo, "Redo", prevRedo) rawset(undo, "Checkpoint", prevCheckpoint)
   if prevStampShape then rawset(api.world.GetWorldAPIs().scenery_terrain, "SetTerrainStampShape", prevStampShape) end
   for k, f in pairs(tUndoPrev) do rawset(undo, k, f) end
-  if HD.tPup then rawset(HD.tPup[1], "PlacementIDToAllEntityIDs", HD.tPup[2]) HD.tPup = nil end
   for _, x in ipairs(HD.tRide) do pcall(rawset, x[1], x[2], x[3]) end
   for k, f in pairs(HD.tLakePrev or {}) do pcall(rawset, gt, k, f) end
   MPZ.bCoop = nil

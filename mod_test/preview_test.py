@@ -210,6 +210,10 @@ reset(); g.session(); L.execute('PW, PP = undo.PreviewChangeList("C")'); g.HOLD(
 check('its preview was taken away while the tool waits for it: not complete', lua('OPEN') is None and lua('undo.IsOperationComplete(PW)') is False)
 g.HOLD(False); check('... complete once it is back', lua('undo.IsOperationComplete(PW)') is True and lua('OPEN') is not None)
 L.execute('undo.CancelPreview(PP)'); check('asked for the parts of a preview that is not there: none, never nil', lua('OPEN') is None and lua('#PUP:PlacementIDToAllEntityIDs(3)') == 0)
+#     (the co-op left at that moment: the tool is still open, and still asks)
+L.execute('F1 = PUP.PlacementIDToAllEntityIDs'); g.session(); g.session()
+unins = src[src.index('MPZ.Coop.Uninstall = function()'):]
+check('the same once the co-op is left, and never wrapped twice', lua('PUP.PlacementIDToAllEntityIDs == F1') is True and 'PlacementIDToAllEntityIDs' not in unins and 'tPup' not in src)
 # 15. what the second review found: the mode of the game tells who still holds a preview
 def modes(): reset(); L.execute('MODE, MAKING, EARLY = { "one" }, 0, 0'); g.session()
 def frames(k):
