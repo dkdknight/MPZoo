@@ -1,5 +1,6 @@
 -- Fake player: the way in or out of a station placed, moved or deleted as EntranceExitPlacementMode does.
--- MPZ.tGateDo = { s = "N"|"M"|"D", sType = "Entrance"|"Exit", dx, dz (from the middle of the station) }. Result in MPZ.sGate.
+-- "T": moved as the tool does it: removed without a step for undo, then placed again with one.
+-- MPZ.tGateDo = { s = "N"|"M"|"D"|"T", sType = "Entrance"|"Exit", dx, dz (from the middle of the station) }. Result in MPZ.sGate.
 local Vector3 = require("Vector3")
 local W, T = api.world.GetWorldAPIs(), MPZ.tGateDo
 local R, V, ed = W.ridestation, W.volumes, W.editors
@@ -12,6 +13,20 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     local e for _, n in pairs(W.rides:GetAllRides() or {}) do for _, x in pairs(W.rides:GetStationsForRide(n) or {}) do e = e or x end end
     if not e then S("no station") return end
     while api.undo.IsPreviewingChangeList() or api.undo.IsBusy() do Y() end
+    if T.s == "T" then
+      local st, clh = R:GetRideStationEditToken(e), ed:CreateUndoOperationsHierarchy()
+      clh:BeginVolumeModificationsBlock()
+      V:CreateMoveObjectPlatformGateJoin(clh, R:GetPathJoinPartGroupIDForToken(st), R:GetEntranceExitEditToken(st, T.sType), true):Destroy()
+      R:RemoveEntranceExit(clh:GetFullUndoChangeList(), st, R:GetEntranceExitEditToken(st, T.sType))
+      clh:EndVolumeModificationsBlock()
+      local wt, pt = api.undo.PreviewChangeList(clh:GetFullUndoChangeList())
+      while wt == nil or pt == nil do Y() wt, pt = api.undo.PreviewChangeList(clh:GetFullUndoChangeList()) end
+      done(wt)
+      while api.undo.CanCommitPreview(pt) == nil do Y() end
+      done(api.undo.CommitPreview(pt))
+      for _ = 1, 40 do Y() end
+      T.s = "N"
+    end
     local st = R:GetRideStationEditToken(e)
     local clh = ed:CreateUndoOperationsHierarchy()
     clh:SetPerformTerrainModificationsModifyVolumes(false)

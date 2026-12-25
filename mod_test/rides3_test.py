@@ -7,10 +7,11 @@ def check(name, cond, info=''):
     global ok, n; n += 1; ok += bool(cond); print('%s %-66s %s' % ('PASS' if cond else 'FAIL', name, info), flush=True)
 def both(c, t=5): return val(1, c, t), val(2, c, t)
 PRINT = "(function() local r={} for _,n in pairs(api.world.GetWorldAPIs().rides:GetAllRides() or {}) do local h=api.track.GetTrackHolder(n) r[#r+1]=tostring(MPZ.SetSync.RideKey(n))..' '..api.track.GetRideType(h)..' '..MPZ.TrackMsg.Print(h)..' free='..#(api.track.GetFreeEnds(h) or {}) for _,e in pairs(api.world.GetWorldAPIs().rides:GetStationsForRide(n) or {}) do r[#r]=r[#r]..' ['..MPZ.TrackMsg.Gates(e)..']' end end table.sort(r) return #r..': '..table.concat(r,' / ') end)()"
-def same(name, old, sec=14):
+def same(name, old, sec=14, bEditor=None):   # (bEditor: that game shows the next piece already; what counts is said by the prints the games send each other)
     t0 = time.time(); a = b = ''
     while time.time() - t0 < sec:
         a, b = both(PRINT)
+        if bEditor and [a, b][2 - bEditor] != old: time.sleep(2); a = b = [a, b][2 - bEditor]; break
         if a == b and a != old: break
         time.sleep(0.7)
     check(name, a == b and a != old, '%.1f s  %s%s' % (time.time() - t0, a[:150], '' if a == b else '  |  ' + b[:150])); return a
@@ -31,6 +32,24 @@ def undo(pc, s):
         r = lua(pc, "if api.undo.IsBusy() then return 'busy' end if not api.undo.Can%s() then return 'nothing' end local ok,e=pcall(api.undo.%s) return tostring(ok)" % (s, s), 6)[0]
         if r != 'busy': return r
         time.sleep(0.5)
+def ed(pc, s): return lua(pc, "MPZ.tEd={s='%s'} return dofile('%st_editor.lua')" % (s, D), 5)[0]
+def state(pc, want, sec=12):
+    t0 = time.time(); r = ''
+    while time.time() - t0 < sec:
+        r = ed(pc, 'state')
+        if r.startswith(want): break
+        time.sleep(0.6)
+    return r
+def built(pc):
+    ed(pc, 'build'); t0 = time.time(); r = ''
+    while time.time() - t0 < 20:
+        time.sleep(0.7); r = val(pc, 'tostring(MPZ.sEd)')
+        if r != 'running': break
+    return r
+WAY = "(function() local r={} for _,n in pairs(api.world.GetWorldAPIs().rides:GetAllRides() or {}) do r[#r+1]=MPZ.TrackMsg.Way(n) end return table.concat(r,' ') end)()"
+def close(a, b):
+    try: return a != '' and all(abs(float(x) - float(y)) < 0.02 for x, y in zip(a.split(','), b.split(',')))
+    except ValueError: return False
 def build(pc, loop):
     for x, z in ((-420, -250), (-420, -400), (330, -250), (250, -420)):
         lua(pc, "MPZ.tRide={sType='Steam_Train',x=%d,z=%d,bLoop=%s} return dofile('%st_ride.lua')" % (x, z, loop, D), 4)
@@ -48,12 +67,26 @@ for pc in (1, 2):
     r = gate(3 - pc, 'N', 'Exit', 5, -3); check('the other player a way out', r.startswith('DONE'), r[:160]); u = same('... the same way out', u)
     r = gate(pc, 'M', 'Entrance', 5, 0); check('%s moves the way in' % who, r.startswith('DONE'), r[:160]); u = same('... moved in both games', u)
     r = gate(pc, 'D', 'Exit'); check('%s deletes the way out' % who, r.startswith('DONE'), r[:160]); u = same('... deleted in both games', u); st = u
+    r = gate(pc, 'T', 'Entrance', 5, 3); check('%s moves the way in with the tool, in two changes' % who, r.startswith('DONE'), r[:160]); u = same('... moved in both games', u); time.sleep(1.5)
+    undo(pc, 'Undo'); u = same('... one undo takes both back', u); check('... as before it', u == st, u[:120])
+    undo(pc, 'Redo'); u = same('... done again', u); st = u
+    r = do(pc, "s='extend',n=4"); check('%s makes the station longer' % who, r.startswith('DONE'), r[:160]); u = same('... the same track', u); undo(pc, 'Undo'); u = same('... undone', u)
     r = do(pc, "s='add'"); check('%s adds a piece' % who, r.startswith('DONE'), r[:160]); u = same('... the same track', u); one = u
     undo(pc, 'Undo'); u = same('... undone', u); check('... as before it', u == st, u[:120])
     undo(pc, 'Redo'); u = same('... done again', u); check('... as after it', u == one, u[:120])
-    r = do(pc, "s='extend',n=4"); check('%s makes the station longer' % who, r.startswith('DONE'), r[:160]); u = same('... the same track', u)
     r = do(pc, "s='move',x=6,z=-5"); check('%s moves the ride' % who, r.startswith('DONE'), r[:160]); u = same('... the same place', u)
     r = do(pc, "s='remove'"); check('%s removes the ride' % who, r.startswith('DONE'), r[:160]); u = same('... removed in both games', u); check('... nothing left of it', u == none, u[:120])
+    # the track editor of the game, open on the ride
+    r = build(pc, 'false'); u = same('%s: another station' % who, u); check('... placed', r.startswith('DONE'), r[:160])
+    ed(pc, 'open'); r = state(pc, 'open preview=true'); check('... its track editor open, the next piece shown', r.startswith('open preview=true'), r); print('     in the other game: ' + both(PRINT)[2 - pc][:120], flush=True)
+    for i in (1, 2):
+        r = built(pc); check('... piece %d built with the editor' % i, r.startswith('DONE'), r[:160]); u = same('... the same track', u, bEditor=pc)
+    r = do(3 - pc, "s='add'"); check('... a piece added by the other player meanwhile', r.startswith('DONE'), r[:160]); u = same('... the same track', u)
+    r = state(pc, 'closed'); check('... the editor left it', r.startswith('closed'), r)
+    ed(pc, 'open'); r = state(pc, 'open preview=true'); check('... opened again', r.startswith('open'), r)
+    undo(3 - pc, 'Undo'); u = same('... undone by the other player', u); check('... both games hold', alive(1) and alive(2)); ed(pc, 'close'); state(pc, 'closed')
+    r = do(pc, "s='select',x=8,z=-6,a=0.5"); check('%s moves and turns the ride with a selection' % who, r.startswith('DONE'), r[:160]); u = same('... the same place', u); w = both(WAY); check('... turned the same way', close(*w), w)
+    r = do(pc, "s='demolish'"); check('%s demolishes the ride with the brush' % who, r.startswith('DONE'), r[:160]); u = same('... removed in both games', u); check('... nothing left of it', u == none, u[:120])
     r = build(pc, 'true'); check('%s builds a closed track' % who, r.startswith('DONE'), r[:160]); u = same('... the same closed track', u)
     r = do(3 - pc, "s='del',i=4"); check('... a piece of it removed by the other player', r.startswith('DONE'), r[:160]); u = same('... the same track', u)
     r = do(pc, "s='remove'"); check('... then the ride', r.startswith('DONE'), r[:160]); u = same('... removed in both games', u)

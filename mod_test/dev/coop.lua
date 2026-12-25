@@ -103,6 +103,13 @@ C.chunk = function(self, comp, id, bClone)
     local ok, err = pcall(function()
       local v = TRF:CalculateWorldPosition(id)
       rec.tChunks[#rec.tChunks + 1] = { comp = comp, sPos = f9(v:GetX()) .. "," .. f9(v:GetY()) .. "," .. f9(v:GetZ()), bClone = bClone }
+      C.follow(comp)
+    end)
+    if not ok then L("chunk record error " .. tostring(err)) end
+  end
+end
+-- a composite whose movement, and whose removal, must be known at the commit
+C.follow = function(comp)
       local cm = getmetatable(comp)
       if type(cm) == "table" and not rawget(cm, sMark) then
         rawset(cm, sMark, true)
@@ -111,9 +118,6 @@ C.chunk = function(self, comp, id, bClone)
         if type(d) == "function" then rawset(cm, "Destroy", function(c, ...) if C.destroyed then C.destroyed(c) end return d(c, ...) end) end
       end
       if C.chunkBase and type(cm) == "table" then C.chunkBase(comp, cm) end
-    end)
-    if not ok then L("chunk record error " .. tostring(err)) end
-  end
 end
 C.destroyed = function(c) tDestroyed[c] = true end
 C.members = function(self, comp, tObjs)
@@ -443,6 +447,25 @@ do
     local bStill = not bClone and t[1] == 0 and t[2] == 0 and t[3] == 0 and R[1][1] > 0.999999 and R[2][2] > 0.999999 and R[3][3] > 0.999999
     return "CHUNKS|" .. table.concat(tP, ";") .. "|" .. (bClone and "1" or "0") .. "|" .. sX .. "|" .. tostring(nT ~= nil and nT or ""), table.concat(tPts, ";"), bStill
   end
+  -- a ride moved alone: the movement of its composite (10 fields), and true when nothing moved. nil and why.
+  HD.rideMove = function(comp)
+    local s, sWhy, bStill = HD.chunkMsg({ { comp = comp, sPos = "0,0,0" } })
+    if not s then return nil, sWhy end
+    local t = {}
+    for x in (s .. "|"):gmatch("([^|]*)|") do t[#t + 1] = x end
+    return table.concat(t, ",", 4, 13), bStill
+  end
+  -- that movement given to a composite of this game, wherever its frame stands
+  HD.applyMove = function(comp, a, i)
+    local n = function(k) return tonumber(a[i + k]) + 0.0 end
+    local F, U, b = { n(3), n(4), n(5) }, { n(6), n(7), n(8) }, frame(comp)
+    local S = { U[2] * F[3] - U[3] * F[2], U[3] * F[1] - U[1] * F[3], U[1] * F[2] - U[2] * F[1] }
+    local function R(v) return Vector3:new(S[1] * v[1] + U[1] * v[2] + F[1] * v[3], S[2] * v[1] + U[2] * v[2] + F[2] * v[3], S[3] * v[1] + U[3] * v[2] + F[3] * v[3]) end
+    local p = R(b.p)
+    local v = Vector3:new(p:GetX() + n(0), p:GetY() + n(1), p:GetZ() + n(2))
+    comp:SetTransform(TransformQ.FromOrPos(Quaternion.FromFU(R(b.F), R(b.U)), v), {})
+    return v
+  end
   -- a movement read from a message: a forward and an up of length one, square to each other, and no scale
   HD.rigid = function(a, i, bScaled)
     local n = function(k) return tonumber(a[i + k]) end
@@ -480,11 +503,18 @@ for _, x in ipairs({ { api.world.GetWorldAPIs().flatrides, "MoveFlatRide", 2 }, 
     local okS = pcall(rawset, o, k, function(...)
       local h = (select(nH, ...))
       local rec = h ~= nil and tHier[h]
+      if rec and not bRemote and k == "MoveFlatRide" then rec.nFlat = (rec.nFlat or 0) + 1 end
       -- (where the composite stands now: the same tool call gives a colour to a selection, and moves nothing then)
       if rec and not bRemote and not rec.tRideAt then
         local comp = (select(nH + 1, ...))
         local okX, sAt = pcall(function() return HD.xform(comp) end)
         rec.tRideAt = { comp, okX and sAt or "?" }
+      end
+      if rec and not bRemote and k == "MoveTrack" then
+        local r = table.pack(prev(...))
+        local okF2, errF = pcall(C.follow, (select(nH + 1, ...)))
+        if not okF2 then L("ride: its movement is not followed: " .. tostring(errF)) end
+        return table.unpack(r, 1, r.n)
       end
       return prev(...)
     end)
@@ -500,16 +530,56 @@ do
     if okH then HD.tTrackHook = tH else L("trackmsg.lua: " .. tostring(tH)) MPZ.TrackMsg = nil end
   else MPZ.TrackMsg = nil end
 end
+-- The way in or out of a station. Moved by the tool, it is removed first, without a step for undo, then placed again with one:
+-- the others are told whether a step was marked, which is known a moment later.
+HD.nCkpt = 0
+HD.hold = function(s, n0)
+  local t = { s = s, n = n0 }
+  HD.held() HD.tHeld = t
+  MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+    local n = 0
+    while HD.tHeld == t and n < 15 do if not api.undo.IsBusy() then n = n + 1 end if api.task.YieldFrame() or bStop then return end end
+    if HD.tHeld == t then HD.held() end
+  end)
+end
+HD.held = function()
+  local t = HD.tHeld
+  if t then HD.tHeld = nil HD.send(t.s .. "|" .. (HD.nCkpt ~= t.n and "1" or "0")) end
+end
+-- The track editor of this player, open on the ride another one changes (or on any, sKey nil): it keeps pieces that are about to
+-- go. It is closed as the game closes it when its ride is gone.
+HD.leaveTrack = function(sKey)
+  local BU = require("Editors.Shared.BaseUIMode")
+  local e = sKey and MPZ.SetSync.RideAt(sKey)
+  if sKey and not e then return end
+  local function open()
+    for _, B in ipairs({ BU, require("Editors.Shared.BaseEditMode") }) do
+      local ok, tr = pcall(function()
+        local m = api.world.GetWorldAPIs().ModeHelperComponent:GetCurrentMode(B.GetModeHelperEntity())
+        local t = type(m) == "table" and rawget(m, "tActiveData")
+        return type(t) == "table" and rawget(t, "track")
+      end)
+      if ok and tr then local okE, n = pcall(api.track.GetTrackEntity, tr) if not e or okE and n == e then return true end end
+    end
+  end
+  if not open() then return end
+  L("the track editor is closed: another player changes this ride")
+  BU.SetNewMode("Select")
+  local n = 0
+  while open() and n < 600 do n = n + 1 coroutine.yield() end
+end
 -- once a change of a track is done, what the whole track looks like: a game where it came out otherwise says so
 HD.trackLater = function(track)
   return function()
+    -- (read now: a moment later the track editor shows the next piece already)
+    local okN, sNow = pcall(MPZ.TrackMsg.Print, track)
     MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       local n = 0
       while (MPZ.Coop.bBusy or api.undo.IsBusy() or MPZ.bFrozen) and n < 900 do n = n + 1 if api.task.YieldFrame() or bStop then return end end
       for _ = 1, 4 do if api.task.YieldFrame() or bStop then return end end
       local ok, s = pcall(function()
         local e = api.track.GetTrackEntity(track)
-        return e and "RPRINT|" .. assert(MPZ.SetSync.RideKey(e), "no station") .. "|" .. MPZ.TrackMsg.Print(track)
+        return e and "RPRINT|" .. assert(MPZ.SetSync.RideKey(e), "no station") .. "|" .. (okN and sNow or error(sNow)) .. "|" .. MPZ.TrackMsg.Way(e)
       end)
       if ok and s and not MPZ.bFrozen then MPZ.Coop.Out(s) elseif not ok or MPZ.bFrozen then L("track not described: " .. tostring(s)) HD.uncovered("the track of a ride this game could not describe to the others") end
     end)
@@ -1017,6 +1087,7 @@ local function flush(k)
 end
 -- sends to every peer, each with its own ids for the parts marked by pid()
 local function out(s, nExcept)
+  if HD.tHeld then HD.held() end   -- (in the order things were done)
   if MPZ.bCoopMute then L("MUTED (test of the drift watch): " .. s) return end   -- tests only: makes the two zoos differ on purpose
   tStats.nSent = tStats.nSent + 1
   for _, k in ipairs(peers()) do
@@ -1026,6 +1097,7 @@ local function out(s, nExcept)
     end
   end
 end
+HD.send = out
 -- the answer to a PLACE or PARTS came: the numbers it brought may free what waits
 local function answered(k, ids) local tP = tPend[k] if tP then for _, id in ipairs(ids) do tP[id] = nil end end flush(k) end
 local function lateFlush()   -- an answer that never came: no reason to keep the rest back
@@ -1436,7 +1508,19 @@ rawset(undo, "CommitPreview", function(pt, ...)
         out(tLake[pt]) return
       end
       if not rec then L(tPost[pt] and "commit of what the game adds after a placement (the other games make their own)" or "commit of unknown change list") return end
-      if rec.tTrack and MPZ.TrackMsg and not rec.tTrains and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps == 0 and not fnAfterCommit then
+      -- the tools that work on a selection hold the ride in a composite: moved, removed with it (demolition), or given a colour
+      if rec.tTrack and rec.tTrack.sKind == "RIDEMOVE" and not rec.tTrack.sBad then
+        local tT = rec.tTrack
+        if tDestroyed[tT.comp] then tT.sKind = "RIDEDEL"
+        else
+          local okM, sM, x = pcall(HD.rideMove, tT.comp)
+          if okM and sM and x == true then rec.tTrack = nil   -- (nothing moved: said below that nothing is known in it)
+          elseif okM and sM then tT.sMove = sM
+          else tT.sBad = "movement: " .. tostring(okM and x or sM) end
+        end
+      end
+      if rec.tTrack and MPZ.TrackMsg and not rec.tTrains and not rec.bcl and not rec.nFlat and not fnAfterCommit
+        and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps + #rec.tVolDel + #rec.tOutlines + #rec.tSplines == 0 then
         local tT = rec.tTrack
         if MPZ.TrackMsg.tAfter[tT.sKind] and not tT.sBad then
           if tT.comp then tT.sAt = xform(tT.comp) end
@@ -1448,14 +1532,19 @@ rawset(undo, "CommitPreview", function(pt, ...)
           return
         end
         local okT, sMsg, sWhy = pcall(MPZ.TrackMsg.Text, tT, rec)
+        if okT and sMsg and tT.sKind == "GATE" then
+          local n0 = HD.nCkpt
+          fnAfterCommit = function() HD.hold(sMsg, n0) end
+          return
+        end
         if okT and sMsg and #sMsg < 200000 then
           out(sMsg)
-          if rec.tTrack.sKind ~= "RIDEDEL" and rec.tTrack.sKind ~= "GATE" and rec.tTrack.sKind ~= "RIDECOL" then fnAfterCommit = HD.trackLater(rec.tTrack.track) end
+          if rec.tTrack.sKind ~= "RIDEDEL" then fnAfterCommit = HD.trackLater(rec.tTrack.track) end
           return
         end
         tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a track: " .. tostring(okT and sWhy or sMsg)) return
       end
-      if rec.tTrack and rec.tTrack.sKind ~= "RIDEMOVE" then tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a ride changed with something else") end
+      if rec.tTrack then tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a ride changed with something else") end
       if rec.tTrains and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps == 0 and not fnAfterCommit then   -- (one change here, one there)
         local t = {}
         for _, sK in ipairs({ "N", "S" }) do if rec.tTrains[sK] then t[#t + 1] = sK .. "|" .. rec.tTrains[sK] end end
@@ -1695,6 +1784,7 @@ end)
 local prevCheckpoint = undo.Checkpoint
 rawset(undo, "Checkpoint", function(...)
   if not bRemote and bTerOpen then bTerOpen = false out("CKPT") end
+  if not bRemote then HD.nCkpt = HD.nCkpt + 1 if HD.tHeld then HD.held() end end
   nTerOpen = 0   -- (any step marked here, by this player or for another, closes what was open)
   return prevCheckpoint(...)
 end)
@@ -1770,7 +1860,7 @@ local function postOps(clh)
     else L("what the game adds after a placement: no preview") end
   end
 end
-local function commit(clh, vPos, fnShown)   -- (fnShown: what is still to be done once the preview is shown; false = give up)
+local function commit(clh, vPos, fnShown, bSame)   -- (bSame: no step for undo, the next change ends it) (fnShown: what is still to be done once the preview is shown; false = give up)
   if vPos then clh:SetCashPos(vPos) end
   acquire()
   local cl = clh:GetFullUndoChangeList()
@@ -1789,7 +1879,7 @@ local function commit(clh, vPos, fnShown)   -- (fnShown: what is still to be don
   wt = prevCommit(pt)
   wait(function() return api.undo.IsOperationComplete(wt) end)
   postOps(clh)
-  api.undo.Checkpoint({})
+  if not bSame then api.undo.Checkpoint({}) end
   return true
 end
 -- unrecorded hierarchy. The grid the game draws over a terrain edit being previewed is turned off, as every tool of the game
@@ -3031,13 +3121,14 @@ end
 for sK, sF in pairs({ TRACK = "Track", RIDE = "Ride", RIDEDEL = "Remove", RIDEMOVE = "Move", GATE = "Gate", RIDECOL = "Colour", RPRINT = "Same" }) do
   H[sK] = function(a)
     if not MPZ.TrackMsg then return "REFUSED|" .. sK .. "|no track module" end
+    if sK == "TRACK" or sK == "RIDEDEL" or sK == "RIDEMOVE" then HD.leaveTrack(tostring(a[2])) end
     acquire() wait(idle) strokeEnd()
     if sK == "RPRINT" then for _ = 1, 4 do coroutine.yield() end wait(idle) end
-    return MPZ.TrackMsg[sF](a, { newHier = newHier, commit = commit, setXform = setXform, rigid = HD.rigid, wait = wait, move = api.track.MoveTrack })
+    return MPZ.TrackMsg[sF](a, { newHier = newHier, commit = commit, setXform = setXform, rigid = HD.rigid, wait = wait, move = api.track.MoveTrack, applyMove = HD.applyMove })
   end
 end
-H.UNDO = function() acquire() wait(idle) strokeEnd() if not api.undo.CanUndo() then return "REFUSED|UNDO" end local t = prevUndo() if t == nil then return "REFUSED|UNDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|UNDO" end
-H.REDO = function() acquire() wait(idle) strokeEnd() if not api.undo.CanRedo() then return "REFUSED|REDO" end local t = prevRedo() if t == nil then return "REFUSED|REDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|REDO" end
+H.UNDO = function() HD.leaveTrack() acquire() wait(idle) strokeEnd() if not api.undo.CanUndo() then return "REFUSED|UNDO" end local t = prevUndo() if t == nil then return "REFUSED|UNDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|UNDO" end
+H.REDO = function() HD.leaveTrack() acquire() wait(idle) strokeEnd() if not api.undo.CanRedo() then return "REFUSED|REDO" end local t = prevRedo() if t == nil then return "REFUSED|REDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|REDO" end
 H.PING = function(a) return "PONG|" .. tostring(a[2]) end
 local function readFrame(n)
   local t = {}
@@ -3280,6 +3371,7 @@ MPZ.Coop.Uninstall = function()
   if tLoc and tLoc.bTicket then tLoc.cl, tLoc.ptReal, tLoc.wtPrev = nil, nil, nil end   -- (a ticket still held by a tool must not keep anything of this zoo)
   local okP, errP = pcall(HD.peerLeft) if not okP then L("preview left half way: " .. tostring(errP)) end
   if MPZ.PartSet then pcall(MPZ.PartSet.Uninstall) end
+  if MPZ.TrackMsg then pcall(MPZ.TrackMsg.Release) end
   rawset(ed, "CreateUndoOperationsHierarchy", prevCreate)
   if type(prevSetTerAct) == "function" then rawset(ed, "SetTerrainActionOnMoveObject", prevSetTerAct) end
   rawset(undo, "PreviewChangeList", HD.tPrev0[1]) rawset(undo, "CommitPreview", HD.tPrev0[2])

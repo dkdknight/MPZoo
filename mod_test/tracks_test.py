@@ -54,7 +54,7 @@ api = { track = { PreviewAdd = 1, PreviewReplace = 2,
   AddAndMoveTrack = function(h, c, t) h[#h + 1] = function() nId = nId + 1 t.e, t.at = nId, c.at TRACKS[#TRACKS + 1] = t end end,
   MoveTrack = function(h, c, t) h[#h + 1] = function() t.at = c.at end end,
   RemoveHolder = function(h, t) h[#h + 1] = function() for i, x in ipairs(TRACKS) do if x == t then table.remove(TRACKS, i) end end end end },
-  world = { GetWorldAPIs = function() return { park = {}, gameterrain = { SetTerrainEditOpCollisionFlags = function() end }, trackedrides = { NotifyTrackedRideOfTrackEdit = function() end, RequestRemoveNormalTrainsOnTrackedRide = function(_, _, b) TRAINS_OFF = b end,
+  world = { GetWorldAPIs = function() return { park = {}, rides = { GetStationsForRide = function(_, e) return { e } end }, ridestation = { HasEntranceGate = function(_, e) return GATE_IN end, HasExitGate = function() end }, gameterrain = { SetTerrainEditOpCollisionFlags = function() end }, trackedrides = { NotifyTrackedRideOfTrackEdit = function() end, RequestRemoveNormalTrainsOnTrackedRide = function(_, _, b) TRAINS_OFF = b end,
     RequestRemoveNormalTrainsOnTrackedRide_IsPending = function() return false end } } end } }
 MPZ = { SetSync = { RideKey = function(e) local t = api.track.GetTrackHolder(e) return t and t.at or nil end, RideAt = function(k) for _, t in ipairs(TRACKS) do if t.at == k then return t.e end end end } }
 assert(load(SRC))()
@@ -63,8 +63,8 @@ UNDO = MPZ.TrackMsg.Hook(tHier, function() return bRemote end, function(c) retur
 local function hier() return { GetTerrainEditOperation = function() end, AddCashDelta = function(_, n) CASHES = CASHES + n end, CreateCompositeObject = function() return { at = "?", SetCompositeOriginToOBBCentre = function() end } end } end
 local function run(h) for _, f in ipairs(h) do f() end end
 local X = { newHier = hier, wait = function(f) assert(f()) end, move = api.track.MoveTrack, rigid = function(t) for i = 1, 10 do if not tonumber(t[i]) then return false end end return true end,
-  setXform = function(c, t) c.at = t[1] .. " " .. t[2] .. " " .. t[3] end, commit = function(h) if REFUSE then return false end run(h) return true end }
-function player(f) local h = hier() tHier[h] = {} f(h) local t = tHier[h].tTrack if t.comp then t.sAt = t.comp.at:gsub(" ", "|") .. "|0|0|0|0|1|0|1" end run(h) return MPZ.TrackMsg.Text(t) end
+  applyMove = function(c, t) c.at = t[1] .. " " .. t[2] .. " " .. t[3] end, setXform = function(c, t) c.at = t[1] .. " " .. t[2] .. " " .. t[3] end, commit = function(h) if REFUSE then return false end run(h) return true end }
+function player(f) local h = hier() tHier[h] = {} f(h) local t = tHier[h].tTrack if t.comp then t.sAt = t.comp.at:gsub(" ", "|") .. "|0|0|0|0|1|0|1" t.sMove = t.sAt:gsub("|", ",") end run(h) return MPZ.TrackMsg.Text(t) end
 local HANDLE = { TRACK = "Track", RIDE = "Ride", RIDEDEL = "Remove", RIDEMOVE = "Move", RIDECOL = "Colour", RPRINT = "Same" }
 function recv(s) local a = {} for p in (s .. "|"):gmatch("(.-)|") do a[#a + 1] = p end bRemote = true local ok, r = pcall(MPZ.TrackMsg[HANDLE[a[1]]], a, X) bRemote = false return ok and r or "ERROR " .. tostring(r) end
 function P(x, y, z, t) return jp(vec(x, y, z), vec(0.1, 0, 0), t or 0) end
@@ -94,7 +94,8 @@ play(B, A, 'a new piece keeps the colour it was given', 'K.AddSelection(h,K.Crea
 play(B, A, '... and goes', 'K.RemoveSelection(h,K.NewSelection(K.CreateSelectionOfWholeTrack(T()),0,-4))')
 play(B, A, 'two pieces in a row removed', 'local x=K.CreateSelectionOfWholeTrack(T()) K.RemoveSelection(h,K.NewSelection(x,-1,-2))')
 play(A, B, 'the ride moved', 'local c=h.CreateCompositeObject() K.MoveTrack(h,c,T()) c.at="6 2 8"')
-p = A.eval('MPZ.TrackMsg.Print(T())'); check('the print of the track: the same here, another one is refused', B.eval('recv')('RPRINT|6 2 8|' + p).startswith('OK') and B.eval('recv')('RPRINT|6 2 8|9,9').startswith('REFUSED'))
+p = A.eval('MPZ.TrackMsg.Print(T())'); B.execute('GATE_IN = true'); check('... a missing gate is seen', B.eval('recv')('RPRINT|6 2 8|' + p).startswith('REFUSED')); B.execute('GATE_IN = false')
+check('the print of the track: the same here, another one is refused', B.eval('recv')('RPRINT|6 2 8|' + p).startswith('OK') and B.eval('recv')('RPRINT|6 2 8|9,9').startswith('REFUSED'))
 q = B.eval('print_()'); good = 'F!std!1,1,1,0,0,0,0!2,1,1,0,0,0,0!!'; col = 'RIDECOL|6 2 8|'
 bad = ['TRACK|6 2 8|' + x for x in ('', 'Z~0~' + good, 'A~00~', 'A~00~' + good.replace('std', 'unknown'), 'A~00~' + good.replace('F!', 'T!'), 'A~00~' + good.replace('!1,', '!nan,', 1), 'A~00~' + good.replace('!1,', '!1e30,', 1), 'A~00~' + good.replace('!1,', '!', 1),
        'A~00~' + good[:-1] + '1=nan!', 'A~00~' + good[:-1] + 'x=1!', 'A~00~' + good + 'Rail=2,0,0', 'A~00~' + ';'.join([good] * 401), 'D~0~' + good, 'R~0~' + good + '~' + good, 'D~0~zz')] + ['TRACK|none|A~00~' + good, 'RIDE|Rocket|1,1,1,0,0,0,0,0,0,1|' + good, 'RIDE|Train|1,1|' + good, 'RIDE|Train|1,1,1,0,0,0,0,0,0,1|' + good, 'RIDEDEL|none', 'RIDEMOVE|none|1', 'RIDEMOVE|6 2 8|1,x', 'RPRINT|none|1', col + 'T|Rail|2,0,0|', col + 'T|Rail|nan,0,0|', col + 'T|Other|0,0,0|', col + 'S|Rail|0,0,0|' + good, col + 'X|Rail|0,0,0|', 'RIDECOL|none|T|Rail|0,0,0|', 'TRACK', 'RIDE']

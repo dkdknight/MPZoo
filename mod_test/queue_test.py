@@ -8,6 +8,7 @@ L.execute("""
 NOW, SENT, LOSS = 0, {}, {}
 api = { time = { GetTotalTimeUnscaled = function() return NOW end } }
 MPZ = {}
+local HD = {}
 local function L(s) end
 local tStats = { nSent = 0 }
 local N = { send_to = function(k, s) SENT[#SENT + 1] = k .. ">" .. s return #s end }

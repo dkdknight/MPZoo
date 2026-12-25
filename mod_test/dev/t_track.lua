@@ -25,6 +25,22 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       local v = Vector3:new(p:GetX() + T.x, p:GetY() + (T.y or 0), p:GetZ() + T.z)
       fnEach = function() comp:SetTransform(TransformQ.FromOrPos(q, v), {}) end
       fnEach()
+    elseif T.s == "select" then   -- (moved with the selection tool: MultiFeatureMoveMode puts the origin, and turns it, by itself)
+      local comp = clh:CreateCompositeObject({})
+      K.MoveTrack(clh, comp, track)
+      comp:DecayCompositeAlignmentType(comp.CompositeAlignmentType_BoundingBox)
+      comp:SetCompositeOriginToOBBCentre() comp:AlignCompositeRotation()
+      local p, q = comp:GetPosition(), comp:GetQuaternion()
+      local v, f = Vector3:new(p:GetX() + T.x, p:GetY() + (T.y or 0), p:GetZ() + T.z), q:GetF()
+      local a = math.atan(f:GetX(), f:GetZ()) + (T.a or 0.4)
+      local q2 = Quaternion.FromFU(Vector3:new(math.sin(a), 0, math.cos(a)), Vector3:new(0, 1, 0))
+      fnEach = function() comp:SetTransform(TransformQ.FromOrPos(q2, v), {}) end
+      fnEach()
+    elseif T.s == "demolish" then   -- (the demolition brush: DemolishEditMode, SceneryUtils.StartDeleteTrackedRides)
+      nCash = Cost.MoneyDeltaToDestroyEntireTrack(track)
+      local comp = clh:CreateCompositeObject({})
+      K.MoveTrack(clh, comp, track)
+      comp:Destroy()
     elseif T.s == "remove" then
       K.RemoveHolder(clh, track) nCash = Cost.MoneyDeltaToDestroyEntireTrack(track)
     else

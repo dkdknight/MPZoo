@@ -51,20 +51,20 @@ local function colours(one)
   table.sort(r)
   return table.concat(r, ":")
 end
-function M.Piece(sel, i)
+function M.Piece(sel, i, bShort)   -- (bShort: enough to find it again)
   local track, one, r = sel:GetTrack(), M.One(sel, i), {}
   local x = one:GetSection(1)
   local s = K.GetElementName(x)
   assert(clean(s) and one:GetLength() == 1, "a piece without a name")
-  for k, v in pairs(K.GetTrackParams(x)) do r[#r + 1] = tostring(k) .. "=" .. f9(v) end
+  if not bShort then for k, v in pairs(K.GetTrackParams(x)) do r[#r + 1] = tostring(k) .. "=" .. f9(v) end end
   table.sort(r)
   local a, b = M.Ends(one)
-  return (K.IsStationElement(track, s) and "T" or K.IsFlexibleElement(track, s) and "F" or "S") .. "!" .. s .. "!" .. ends(a) .. "!" .. ends(b) .. "!" .. table.concat(r, ",") .. "!" .. colours(one)
+  return (K.IsStationElement(track, s) and "T" or K.IsFlexibleElement(track, s) and "F" or "S") .. "!" .. s .. "!" .. ends(a) .. "!" .. ends(b) .. "!" .. table.concat(r, ",") .. "!" .. (bShort and "" or colours(one))
 end
-function M.Pieces(sel)
+function M.Pieces(sel, bShort)
   local t, n = {}, sel:GetLength()
   assert(n > 0 and n <= MAXP, "number of pieces")
-  for i = 1, n do t[i] = M.Piece(sel, i) end
+  for i = 1, n do t[i] = M.Piece(sel, i, bShort) end
   return table.concat(t, ";")
 end
 -- what a piece is recognised by in another game: its element and its two ends, to the centimetre
@@ -78,10 +78,22 @@ M.Sign = sign
 function M.Print(track)
   local sel = K.CreateSelectionOfWholeTrack(track)
   local t, n, h = {}, sel:GetLength(), 5381
-  for i = 1, n do t[i] = sign(M.Piece(sel, i)) end
+  for i = 1, n do
+    local s = M.Piece(sel, i)
+    t[i] = sign(s) .. s:match("^%a![^!]*![^!]*![^!]*(!.*)$"):gsub("=%-?[%d%.e%-+]+", function(x) return string.format("=%.4g", tonumber(x:sub(2)) + 0.0) end)
+      :gsub("(,)(%-?[%d%.e%-+]+)", function(c, x) return tonumber(x) and c .. string.format("%.3f", tonumber(x)) or c .. x end)
+  end
+  -- (the way in and the way out of its stations: how many)
+  local e, S = K.GetTrackEntity(track), W.ridestation
+  for _, st in pairs(e and W.rides:GetStationsForRide(e) or {}) do t[#t + 1] = (S:HasEntranceGate(st) and "in" or "") .. (S:HasExitGate(st) and "out" or "") end
   table.sort(t)
   for c in table.concat(t, ";"):gmatch(".") do h = (h * 33 + c:byte()) % 2147483647 end
   return n .. "," .. h
+end
+-- which way a ride is turned
+function M.Way(e)
+  local ok, s = pcall(function() local f = W.transform:CalculateWorldTransform(e):GetOr():GetF() return string.format("%.3f,%.3f", f:GetX(), f:GetZ()) end)
+  return ok and s or "-"
 end
 -- a piece read from a message -> a selection the game can add to the track, or nil and why
 local tAsk = {}
@@ -109,11 +121,13 @@ function M.Make(track, sType, s, tRes, bNew)
   elseif sKind ~= (K.IsStationElement(track, el) and "T" or K.IsFlexibleElement(track, el) and "F" or "S") then return nil, "kind" end
   local p, q = join(a), join(b)
   if not p or not q then return nil, "ends" end
+  local v1, v2 = p:GetPos(), q:GetPos()
+  if (v1:GetX() - v2:GetX()) ^ 2 + (v1:GetY() - v2:GetY()) ^ 2 + (v1:GetZ() - v2:GetZ()) ^ 2 > 1000 ^ 2 then return nil, "length" end
   local t = {}
   for k, d in pairs(tP) do t[k] = d.nDefault end
   for sk, sv in sP:gmatch("([^,=]+)=([^,]*)") do
     local k, v = math.tointeger(tonumber(sk)), tonumber(sv)
-    if not k or not v or v ~= v or math.abs(v) > 1e6 then return nil, "parameter" end
+    if not k or not v or v ~= v or math.abs(v) > 10000 then return nil, "parameter" end
     if tP[k] then t[k] = v end
   end
   local tCol = {}   -- (the colours this ride has, by their names here)
@@ -148,7 +162,7 @@ end
 -- the same pieces in this game's track, as one selection
 local function find(track, sPieces)
   local whole, tAt, tWant, nWant, sFirst = K.CreateSelectionOfWholeTrack(track), {}, {}, 0, nil
-  for i = 1, whole:GetLength() do tAt[sign(M.Piece(whole, i))] = i end
+  for i = 1, whole:GetLength() do tAt[sign(M.Piece(whole, i, true))] = i end
   for s in (sPieces .. ";"):gmatch("([^;]*);") do
     local okS, k = pcall(sign, s)
     if not okS or not tAt[k] then return nil end
@@ -201,8 +215,8 @@ function M.Hook(tHier, fnRemote, fnXform, fnOwner)
   -- (a new piece is only kept here, and read once the change is made: reading one that is not in the world yet stops the game.
   -- A piece that goes is read at once.)
   put("AddSelection", function(t, sel, _, b1, b2) of(t, sel:GetTrack(), "TRACK") t.ops[#t.ops + 1] = { "A~" .. tun(b1) .. tun(b2) .. "~", sel } end)
-  put("RemoveSelection", function(t, sel) of(t, sel:GetTrack(), "TRACK") t.ops[#t.ops + 1] = { "D~0~" .. M.Pieces(sel) } end)
-  put("ReplaceSelection", function(t, old, new, _, b) of(t, old:GetTrack(), "TRACK") t.ops[#t.ops + 1] = { "R~" .. tun(b) .. "~" .. M.Pieces(old) .. "~", new } end)
+  put("RemoveSelection", function(t, sel) of(t, sel:GetTrack(), "TRACK") t.ops[#t.ops + 1] = { "D~0~" .. M.Pieces(sel, true) } end)
+  put("ReplaceSelection", function(t, old, new, _, b) of(t, old:GetTrack(), "TRACK") t.ops[#t.ops + 1] = { "R~" .. tun(b) .. "~" .. M.Pieces(old, true) .. "~", new } end)
   put("RemoveHolder", function(t, track) of(t, track, "RIDEDEL") end)
   put("AddAndMoveTrack", function(t, comp, track)
     assert(t.sKind == nil, "two rides in one change")
@@ -216,7 +230,7 @@ function M.Hook(tHier, fnRemote, fnXform, fnOwner)
   end
   put("SetMaterialFlexiColourForTrack", function(t, track, sTag, v) of(t, track, "RIDECOL") colour(t, "T", sTag, v) end)
   put("SetMaterialFlexiColourForCarsOnTrack", function(t, track, sTag, bPattern, v) of(t, track, "RIDECOL") colour(t, bPattern and "C1" or "C0", sTag, v) end)
-  put("SetSelectionMaterialColourForSemanticTag", function(t, sel, sTag, v) of(t, sel:GetTrack(), "RIDECOL") colour(t, "S", sTag, v, M.Pieces(sel)) end)
+  put("SetSelectionMaterialColourForSemanticTag", function(t, sel, sTag, v) of(t, sel:GetTrack(), "RIDECOL") colour(t, "S", sTag, v, M.Pieces(sel, true)) end)
   put("SetPatternTextureForCarsOnTrack", function() error("a pattern") end)   -- (not described: the zoo goes)
   -- The way in and the way out of a station (EntranceExitPlacementMode): the tool gives a point, the game finds the place on the
   -- platform nearest to it. What it found is what is told.
@@ -278,7 +292,7 @@ function M.Text(t, rec)
     return "TRACK|" .. t.sKey .. "|" .. table.concat(r, "^")
   elseif t.sKind == "RIDECOL" then return "RIDECOL|" .. t.sKey .. "|" .. t.ops[1][1]
   elseif t.sKind == "RIDEDEL" then return "RIDEDEL|" .. t.sKey
-  elseif t.sKind == "RIDEMOVE" then return "RIDEMOVE|" .. t.sKey .. "|" .. M.fnXform(t.comp):gsub("|", ",")
+  elseif t.sKind == "RIDEMOVE" then return t.sMove and "RIDEMOVE|" .. t.sKey .. "|" .. t.sMove, "movement"
   elseif t.sKind == "RIDE" then return "RIDE|" .. t.sType .. "|" .. t.sAt:gsub("|", ",") .. "|" .. M.Pieces(K.CreateSelectionOfWholeTrack(t.track)) end
   return nil, "kind"
 end
@@ -289,6 +303,13 @@ local function flags(clh)
 end
 local function calc(track) local c = require("Editors.Track.TrackEditCostCalculator"):new() c:Init(track) return c end
 local function pay(clh, n) clh:AddCashDelta(n, W.park.ExpenditureCategory_RideConstruction) end
+-- the trains may run again (also when the session ends in the middle: Uninstall)
+function M.Release()
+  local track = M.trBusy
+  M.trBusy = nil
+  local e, TR = track and K.GetTrackEntity(track), W.trackedrides
+  if e then TR:RequestRemoveNormalTrainsOnTrackedRide(e, false) TR:NotifyTrackedRideOfTrackEdit(e, false) end
+end
 function M.Track(a, x)
   local e = MPZ.SetSync.RideAt(tostring(a[2]))
   local track = e and K.GetTrackHolder(e)
@@ -302,10 +323,14 @@ function M.Track(a, x)
     local d = { k = k, b1 = b:sub(1, 1) == "1", b2 = b:sub(2, 2) == "1" }
     if k ~= "A" then d.old = find(track, p1) if not d.old then return "REFUSED|TRACK|pieces this game does not have" end end
     if k ~= "D" then d.new, sWhy = makeAll(track, sType, k == "A" and p1 or p2, tRes) if not d.new then return "REFUSED|TRACK|" .. sWhy end end
+    -- (one piece cannot be put in the place of another by itself here when there are several: a station would lose its name,
+    -- its rules and its gates)
+    if k == "R" and #d.new ~= 1 then for i = 1, d.old:GetLength() do if K.IsStationElement(track, K.GetElementName(d.old:GetSection(i))) then return "REFUSED|TRACK|a station among several pieces replaced" end end end
     tDo[#tDo + 1] = d
   end
   -- (as the tool does when it opens: no train on the track while it changes)
   local TR = W.trackedrides
+  M.trBusy = track
   TR:NotifyTrackedRideOfTrackEdit(e, true) TR:RequestRemoveNormalTrainsOnTrackedRide(e, true)
   local ok, r = pcall(function()
     local n0 = 0
@@ -323,8 +348,7 @@ function M.Track(a, x)
     pay(clh, n)
     return x.commit(clh)
   end)
-  local e2 = K.GetTrackEntity(track)
-  if e2 then TR:RequestRemoveNormalTrainsOnTrackedRide(e2, false) TR:NotifyTrackedRideOfTrackEdit(e2, false) end
+  M.Release()
   if not ok then error(r, 0) end
   return (r and "OK" or "REFUSED") .. "|TRACK"
 end
@@ -357,8 +381,7 @@ function M.Move(a, x)
   local clh = x.newHier()
   local comp = clh:CreateCompositeObject({})
   x.move(clh, comp, track)
-  comp:SetCompositeOriginToOBBCentre()   -- (as TrackPlacementMode.MoveExisting: the place in the message is that of this centre)
-  local vPos = x.setXform(comp, tX, 1)
+  local vPos = x.applyMove(comp, tX, 1)   -- (the message holds the movement, not a place)
   return (x.commit(clh, vPos) and "OK" or "REFUSED") .. "|RIDEMOVE"
 end
 -- RPRINT|ride|print: the same track here?
@@ -366,7 +389,11 @@ function M.Same(a, x)
   local e = MPZ.SetSync.RideAt(tostring(a[2]))
   local track = e and K.GetTrackHolder(e)
   if not track then return "REFUSED|RPRINT|no such ride" end
-  return (M.Print(track) == tostring(a[3]) and "OK|RPRINT" or "REFUSED|RPRINT|the track is not the same here")
+  if M.Print(track) ~= tostring(a[3]) then return "REFUSED|RPRINT|the track is not the same here" end
+  local x1, z1 = tostring(a[4]):match("^([^,]+),([^,]+)$")
+  local x2, z2 = M.Way(e):match("^([^,]+),([^,]+)$")
+  if x1 and x2 and math.abs((tonumber(x1) or 0) - tonumber(x2)) + math.abs((tonumber(z1) or 0) - tonumber(z2)) > 0.02 then return "REFUSED|RPRINT|the ride is not turned the same way here" end
+  return "OK|RPRINT"
 end
 function M.Colour(a, x)
   local e = MPZ.SetSync.RideAt(tostring(a[2]))
@@ -418,7 +445,7 @@ function M.Gate(a, x)
   if sK == "D" then
     V:CreateMoveObjectPlatformGateJoin(clh, nGroup, i, true):Destroy()
     S:RemoveEntranceExit(clh:GetFullUndoChangeList(), st, i)
-    return (x.commit(clh) and "OK" or "REFUSED") .. "|GATE|D"
+    return (x.commit(clh, nil, nil, a[7] == "0") and "OK" or "REFUSED") .. "|GATE|D"
   end
   local tok = sK == "N" and S:AddEntranceExit(clh:GetFullUndoChangeList(), st, i) or S:MoveEntranceExit(clh:GetFullUndoChangeList(), st, i)
   local join = V:CreateMoveObjectPlatformGateJoin(clh, nGroup, i, sK == "M")
@@ -435,7 +462,7 @@ function M.Gate(a, x)
     coroutine.yield()
     if bFound then clh:SetPerformTerrainModificationsModifyVolumes(true) end
     return bFound
-  end)
+  end, a[7] == "0")
   return (ok and "OK" or "REFUSED") .. "|GATE|" .. sK .. (bFound and "" or "|no place on the platform")
 end
 function M.Remove(a, x)
