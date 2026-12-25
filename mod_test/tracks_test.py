@@ -27,7 +27,7 @@ local function del(sel) for _, x in ipairs(sel.ids) do local n for i, y in ipair
 api = { track = { PreviewAdd = 1, PreviewReplace = 2,
   CreateHolder = function(t) return { type = t, list = {}, at = "0" } end, GetRideType = function(t) return t.type end,
   GetTrackEntity = function(t) return t.e end, GetTrackHolder = function(e) for _, t in ipairs(TRACKS) do if t.e == e then return t end end end,
-  IsStationElement = function(_, el) assert(ELS[el], "THE GAME STOPS") return el == "station" end, IsFlexibleElement = function(_, el) assert(ELS[el], "THE GAME STOPS") return el == "std" end,
+  IsStationElement = function(t, el) assert(ELS[el] and t.e, "THE GAME STOPS") return el == "station" end, IsFlexibleElement = function(_, el) assert(ELS[el], "THE GAME STOPS") return el == "std" end,
   GetElementName = function(x) return known(x).el end, GetTrackParams = function(x) local s, b = known(x), false for _, t in ipairs(TRACKS) do for _, y in ipairs(t.list) do b = b or y == x end end assert(b, "THE GAME STOPS: not in the world yet") return s.params end,
   CreateSelectionOfSingleSection = function(x) error("THE GAME STOPS: a piece is not an object of the world") end,
   CreateSelectionOfWholeTrack = function(t) local r = {} for i = #t.list, 1, -1 do r[#r + 1] = t.list[i] end return selOf(t, r) end,
@@ -82,7 +82,7 @@ play(A, B, 'the ride moved', 'local c=h.CreateCompositeObject() K.MoveTrack(h,c,
 p = A.eval('MPZ.TrackMsg.Print(T())'); check('the print of the track: the same here, another one is refused', B.eval('recv')('RPRINT|6 2 8|' + p).startswith('OK') and B.eval('recv')('RPRINT|6 2 8|9,9').startswith('REFUSED'))
 q = B.eval('print_()'); good = 'F!std!1,1,1,0,0,0,0!2,1,1,0,0,0,0!'
 bad = ['TRACK|6 2 8|' + x for x in ('', 'Z~0~' + good, 'A~00~', 'A~00~' + good.replace('std', 'unknown'), 'A~00~' + good.replace('F!', 'T!'), 'A~00~' + good.replace('!1,', '!nan,', 1), 'A~00~' + good.replace('!1,', '!1e30,', 1), 'A~00~' + good.replace('!1,', '!', 1),
-       'A~00~' + good + '1=nan', 'A~00~' + good + 'x=1', 'A~00~' + ';'.join([good] * 401), 'D~0~' + good, 'R~0~' + good + '~' + good, 'D~0~zz')] + ['TRACK|none|A~00~' + good, 'RIDE|Rocket|1,1,1,0,0,0,0,0,0,1|' + good, 'RIDE|Train|1,1|' + good, 'RIDEDEL|none', 'RIDEMOVE|none|1', 'RIDEMOVE|6 2 8|1,x', 'RPRINT|none|1', 'TRACK', 'RIDE']
+       'A~00~' + good + '1=nan', 'A~00~' + good + 'x=1', 'A~00~' + ';'.join([good] * 401), 'D~0~' + good, 'R~0~' + good + '~' + good, 'D~0~zz')] + ['TRACK|none|A~00~' + good, 'RIDE|Rocket|1,1,1,0,0,0,0,0,0,1|' + good, 'RIDE|Train|1,1|' + good, 'RIDE|Train|1,1,1,0,0,0,0,0,0,1|' + good, 'RIDEDEL|none', 'RIDEMOVE|none|1', 'RIDEMOVE|6 2 8|1,x', 'RPRINT|none|1', 'TRACK', 'RIDE']
 r = [B.eval('recv')(x) for x in bad]
 check('wrong messages: refused, nothing reaches the game', all(x.startswith('REFUSED') for x in r) and B.eval('print_()') == q, [(x[:60], y) for x, y in zip(bad, r) if not y.startswith('REFUSED')])
 check('... and the trains may run again', not B.eval('TRAINS_OFF'))

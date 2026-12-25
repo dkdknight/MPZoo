@@ -78,11 +78,14 @@ local function join(s)
   if #t ~= 7 then return nil end
   return K.CreateJoinPoint(Vector3:new(t[1], t[2], t[3]), Vector3:new(t[4], t[5], t[6]), t[7])
 end
-function M.Make(track, sType, s, tRes)
+-- (bNew: the ride is not in the world yet. Asking what an element is stops the game then, 25/12/2026: only the station a ride begins
+-- with is taken, known by its name.)
+function M.Make(track, sType, s, tRes, bNew)
   local sKind, el, a, b, sP = s:match("^(%a)!([^!]*)!([^!]*)!([^!]*)!([^!]*)$")
   local tP = clean(el) and known(sType, el)
   if not tP then return nil, "element " .. tostring(el) end
-  if sKind ~= (K.IsStationElement(track, el) and "T" or K.IsFlexibleElement(track, el) and "F" or "S") then return nil, "kind" end
+  if bNew then if sKind ~= "T" or el ~= tRes.sStationElementName and not el:find("^station") then return nil, "not a station" end
+  elseif sKind ~= (K.IsStationElement(track, el) and "T" or K.IsFlexibleElement(track, el) and "F" or "S") then return nil, "kind" end
   local p, q = join(a), join(b)
   if not p or not q then return nil, "ends" end
   local t = {}
@@ -104,11 +107,11 @@ function M.Make(track, sType, s, tRes)
   return K.CreateSpecial(track, tJ, el, tr, t, tRes.tFlexiColourData, 1)
 end
 -- the pieces of a message, one selection each
-local function makeAll(track, sType, sPieces, tRes)
+local function makeAll(track, sType, sPieces, tRes, bNew)
   local t = {}
   for s in (sPieces .. ";"):gmatch("([^;]*);") do
     if #t >= MAXP then return nil, "too many pieces" end
-    local sel, sWhy = M.Make(track, sType, s, tRes)
+    local sel, sWhy = M.Make(track, sType, s, tRes, bNew)
     if not sel or sel:GetLength() == 0 then return nil, sWhy or "not made" end
     t[#t + 1] = sel
   end
@@ -301,7 +304,7 @@ function M.Ride(a, x)
   for s in (tostring(a[3]) .. ","):gmatch("([^,]*),") do tX[#tX + 1] = s end
   if not x.rigid(tX, 1) then return "REFUSED|RIDE|place" end
   local track = K.CreateHolder(sType)
-  local t, sWhy = makeAll(track, sType, tostring(a[4]), tRes)
+  local t, sWhy = makeAll(track, sType, tostring(a[4]), tRes, true)
   if not t then return "REFUSED|RIDE|" .. sWhy end
   for _, s in ipairs(t) do K.AddSelectionImmeditate(s) end
   local clh = x.newHier()
