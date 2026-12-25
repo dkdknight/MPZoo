@@ -170,8 +170,8 @@ M.Frame = function(bFull, bOne)   -- nil when nothing changed; bOne: for one gue
 end
 -- about one place, or several (a habitat and its animals): Q<count>,<least share>;<object>;<object>...
 -- (the sales are asked only of what the game itself lists as a facility)
--- (GetUIFacilityData, which the window calls, reads what is written on each building, and the game stops when one of them is still being
--- made: two PCs, 25/12/2026, a toilet of another player. So only the numbers of the buildings are asked for, and one is
+-- (GetUIFacilityData, which the window calls, reads what is written on each building, and the game stops when one of them is only
+-- shown yet, in a preview that is open: two PCs, 25/12/2026, a toilet of another player. So only the numbers of the buildings are asked for, and one is
 -- believed once it was there at two looks)
 local tShops, tShopsSeen, tShopsAt, nShopLooks = {}, {}, -100, 0
 local function shops()
@@ -306,7 +306,7 @@ do
   local prev, tRead = F and F.GetUIFacilityData, nil
   if type(prev) == "function" then
     local f = function(self, ...)
-      if MPZ.Coop.bBusy and not MPZ.bFacilityOld then M.nHeld = (M.nHeld or 0) + 1
+      if (MPZ.Coop.bBusy or api.undo.IsPreviewingChangeList() or api.undo.IsBusy()) and not MPZ.bFacilityOld then M.nHeld = (M.nHeld or 0) + 1
       else tRead = prev(self, ...) end
       local t = {} for k, v in pairs(tRead or {}) do t[k] = v end   -- (the window takes lines away from it)
       return t

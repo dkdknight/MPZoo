@@ -36,7 +36,7 @@ class Game:
         function sales() local a, b, c, d, o = FAC:GetSeasonTrivia(71 + SH) return a .. dump(b) .. dump(c) .. dump(d), o end
         RAWG = {} for k, f in pairs(G) do RAWG[k] = f end
         P = { GetParkVisitorSeasonStats = function() return N * 2, 0, N * 9, N * 3 end, GetTimeOfMonth = function() return date(NOW + 2) end }
-        api = { world = { GetWorldAPIs = function() return { guests = G, park = P, habitat = { GetHabitats = function() return { 70 + SH } end, GetAnimalsInHabitat = function() return { 500 + SH, 501 + SH } end }, facilities = FAC, money = MON, scenery_guests = DON, scenery = { IsDonationsBox = function(_, id) return id == BOX end }, exhibits = { EntityIsExhibitAnimal = function(_, e) return EX[e] ~= nil end, ExhibitAnimalEntityIDToUID = function(_, e) if not EX[e] then error("THE GAME STOPS") end return EX[e] end, GetAnimalsInExhibit = function() local r = {} for e in pairs(EX) do r[#r + 1] = { nEntityID = e } end return r end }, animalsDataHelpers = { GetAllAnimalEntities = function() local r = {} for e in pairs(BRAINS) do r[#r + 1] = e end return r end },
+        api = { undo = { IsBusy = function() return false end, IsPreviewingChangeList = function() return MADE == true end }, world = { GetWorldAPIs = function() return { guests = G, park = P, habitat = { GetHabitats = function() return { 70 + SH } end, GetAnimalsInHabitat = function() return { 500 + SH, 501 + SH } end }, facilities = FAC, money = MON, scenery_guests = DON, scenery = { IsDonationsBox = function(_, id) return id == BOX end }, exhibits = { EntityIsExhibitAnimal = function(_, e) return EX[e] ~= nil end, ExhibitAnimalEntityIDToUID = function(_, e) if not EX[e] then error("THE GAME STOPS") end return EX[e] end, GetAnimalsInExhibit = function() local r = {} for e in pairs(EX) do r[#r + 1] = { nEntityID = e } end return r end }, animalsDataHelpers = { GetAllAnimalEntities = function() local r = {} for e in pairs(BRAINS) do r[#r + 1] = e end return r end },
             animals = { HasAnimalBrain = function(_, e) return BRAINS[e] ~= nil end, EntityIDToAnimalGUID = function(_, e) if not BRAINS[e] then error("THE GAME STOPS") end return BRAINS[e] end },
             transform = { HasTransform = function(_, e) return FORMS[e] ~= nil end } } end },
           time = { GetTotalTimeUnscaled = function() return NOW end }, task = { Spawn = function(f) return coroutine.create(f) end, YieldFrame = coroutine.yield } }
@@ -116,10 +116,10 @@ for m in ['GUESTQ', 'GUESTQ|', 'GUESTQ|Q', 'GUESTQ|Q99,0;p1', 'GUESTQ|Q5,0;p7.00
     except Exception as e: r.append('ERROR ' + str(e))
 check('bad questions as well, and never about an object that is not there', all(x == 'OK|GUESTS' for x in r), r)
 net(h, [a, b], 21); check('after them the window is right again', b.g.window() == w[2] or b.g.window().startswith('556 '), b.g.window())
-for x in (h, a, b): x.L.execute('MADE = true MPZ.Coop.bBusy = true')
+for x in (h, a, b): x.L.execute('MADE = true')
 r = [x.g.list()[0] for x in (h, a)]; net(h, [a, b], 30)
 check('a building is being made: its list is not read, neither by the mod nor for the window, which keeps what it showed', all(r) and not any(x.g.STOPPED for x in (h, a, b)), r)
-for x in (h, a, b): x.L.execute('MADE = nil MPZ.Coop.bBusy = false')
+for x in (h, a, b): x.L.execute('MADE = nil')
 check('... then read again', a.g.list()[0] == h.g.list()[0])
 a.L.execute('MPZ.GuestSync.Uninstall()'); check('the co-op is left: the game reads its own visitors again', a.g.window().startswith('210 0.21') and a.L.eval('(function() for x, y in pairs({ [RAWG] = G, [RAWM] = MON, [RAWF] = FAC }) do for k, f in pairs(x) do if y[k] ~= f then return false end end end return true end)()'))
 check('no error kept', h.L.eval('MPZ.GuestSync.sErr') is None and b.L.eval('MPZ.GuestSync.sErr') is None, (h.L.eval('MPZ.GuestSync.sErr'), b.L.eval('MPZ.GuestSync.sErr')))
