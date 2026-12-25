@@ -1164,6 +1164,27 @@ local function known(id)
   for _, k in ipairs(peers()) do if idsOf(k)[id] or not tMapped[k] then return true end end
   return #peers() == 0
 end
+-- The group of a part. The game keeps walls, floors and buildings (all that stands on a grid) in a group, a part of its own with no place
+-- (Scenery/SubModePlacement, _EnsureGroupForGridObject), and does not save those that are in none: a building placed by another
+-- player was there until the zoo was saved, and gone once it was loaded (one PC, 25/12/2026). So what was placed or moved says its group,
+-- in the last field with what the ground does: "T<n>G<a name for it in this message>:<another part of that group>". A group has another number in
+-- each game and nothing to find it by: it is found by that other part. Without one, the group is new.
+HD.SG = api.world.GetWorldAPIs().scenery_group
+HD.newIds = function(rec) local t = {} for _, p in ipairs(rec.tObjs) do if p.sKind == "PLACE" then t[p.obj:GetPlacementPartID()] = true end end return t end
+HD.lastField = function(nT, id, tNew)
+  local s = nT ~= nil and tostring(nT) or ""
+  local ok, g = pcall(function()
+    local g = HD.SG:TryGetBuildingGroupForPart(id)
+    if not g then return "" end
+    for _, m in ipairs(HD.SG:GetGroupMembers(g) or {}) do
+      if m ~= id and not tNew[m] and PL:GetPartResourceName(m) and (known(m) or HD.sentNow(m)) then return "G" .. g .. ":\3" .. m .. "\4" end
+    end
+    return "G" .. g
+  end)
+  if not ok then L("group of part " .. tostring(id) .. ": " .. tostring(g)) g = "" end
+  if s == "" and g == "" then return "" end
+  return "|T" .. s .. g
+end
 local tBpMineOf, tBpTheirsOf = {}, {}   -- per peer: new parts of each blueprint placed here / reported by that peer, oldest first
 local function bpq(t, k) k = k or 1 t[k] = t[k] or {} return t[k] end
 local function matchBlueprints(k)
@@ -1188,6 +1209,7 @@ end
 -- What goes to one peer goes in order. A message waits (tQueue) until that peer's numbers are known; and, after that, while it names a part
 -- whose own message was sent but not answered yet: the answer brings the number (tPend).
 local tPend = {}
+HD.sentNow = function(id) for _, tP in pairs(tPend) do if tP[id] then return true end end return false end   -- (told, not answered yet)
 local uncovered
 local function trySend(k, s)   -- true: gone (or lost for good), false: it has to wait
   if not tMapped[k] then return false end
@@ -1807,14 +1829,14 @@ rawset(undo, "CommitPreview", function(pt, ...)
       -- is refused whole or made whole, and one undo takes back both there as here.
       local bMixed = false
       if sChunkMsg then
-        local t, bAll = {}, true
+        local t, bAll, tNew = {}, true, HD.newIds(rec)
         for _, p in ipairs(rec.tObjs) do
           local id = p.obj:GetPlacementPartID()
           if p.sKind ~= "PLACE" and not known(id) then bAll = false break end
           local s = p.sKind == "PLACE" and "PLACE|" .. tostring(id) .. "|" .. tostring(p.sName) or "MOVE|\3" .. tostring(id) .. "\4"
           local nT = tTerAct[p.obj]
           if nT == nil and rec.comp ~= nil then nT = tTerAct[rec.comp] end
-          t[#t + 1] = (s .. "|" .. xform(p.obj) .. partText(p) .. (nT ~= nil and ("|T" .. tostring(nT)) or "")):gsub("|", "\29")
+          t[#t + 1] = (s .. "|" .. xform(p.obj) .. partText(p) .. HD.lastField(nT, id, tNew)):gsub("|", "\29")
         end
         if sRideItem then t[#t + 1] = sRideItem end
         if not bAll or sRideItem and bChunkStill then L("path chunks moved with a part the others do not know: not described")
@@ -1836,13 +1858,13 @@ rawset(undo, "CommitPreview", function(pt, ...)
       end
       if bMixed then   -- (sent above)
       elseif #rec.tObjs > 1 or sRideItem and #rec.tObjs > 0 then   -- together, so that one undo takes them all back there as here
-        local t = {}
+        local t, tNew = {}, HD.newIds(rec)
         for _, p in ipairs(rec.tObjs) do
           local id = p.obj:GetPlacementPartID()
           local s = p.sKind == "PLACE" and "PLACE|" .. tostring(id) .. "|" .. tostring(p.sName) or "MOVE|\3" .. tostring(id) .. "\4"
           local nT = tTerAct[p.obj]
           if nT == nil and rec.comp ~= nil then nT = tTerAct[rec.comp] end
-          t[#t + 1] = (s .. "|" .. xform(p.obj) .. partText(p) .. (nT ~= nil and ("|T" .. tostring(nT)) or "")):gsub("|", "\29")
+          t[#t + 1] = (s .. "|" .. xform(p.obj) .. partText(p) .. HD.lastField(nT, id, tNew)):gsub("|", "\29")
         end
         if sRideItem then t[#t + 1] = sRideItem fnAfterCommit = HD.trackLater(rec.tTrack.track) end
         MPZ.sLastParts = table.concat(t, "\30")   -- (tests read it)
@@ -1853,7 +1875,7 @@ rawset(undo, "CommitPreview", function(pt, ...)
         -- goes last, as "T<n>". Buildings flatten the ground; ordinary scenery never does (probed 24/12/2026).
         local nT1 = tTerAct[p.obj]
         if nT1 == nil and rec.comp ~= nil then nT1 = tTerAct[rec.comp] end   -- (the tool that moves a selection tells the group)
-        local sT = nT1 ~= nil and ("|T" .. tostring(nT1)) or ""
+        local sT = HD.lastField(nT1, id, HD.newIds(rec))
         if p.sKind == "PLACE" then out("PLACE|" .. tostring(id) .. "|" .. tostring(p.sName) .. "|" .. xform(p.obj) .. partText(p) .. sT)
         elseif known(id) then out("MOVE|" .. pid(id) .. "|" .. xform(p.obj) .. partText(p) .. sT)
         else tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: move of part " .. tostring(id) .. ", the peer's id for it is unknown") end
@@ -2062,7 +2084,7 @@ end
 local H = {}
 -- the ground under a part: asked as the sender's tool asked it (last field "T<n>", Scenery/SubModePlacement)
 local function partGround(obj, a)
-  local n = tonumber((tostring(a[#a]):match("^T(%d+)$")))
+  local n = tonumber((tostring(a[#a]):match("^T(%d+)")))
   -- (only what the scenery tool ever asks: flatten or nothing)
   if n and (n == ed.TerrainActionType_None or n == ed.TerrainActionType_PathJoinPartFlatten) then pcall(prevSetTerAct, ed, obj, n, true) end
 end
@@ -2098,6 +2120,48 @@ local function partName(s)
   return tPartName[s]
 end
 -- PLACE|peerId|name|px|py|pz|fx|fy|fz|ux|uy|uz|scale
+-- a group of this game, taken into a change (SceneryEditHelper, Yielding_EditExistingPart_Group and Yielding_CreateNewPart_Group)
+HD.groupEdit = function(clh, g)
+  if g and clh:IsEditingPlacementPart(g) then return clh:GetOngoingPartEdit_Group(g) end
+  local tok = api.entity.CreateRequestCompletionToken()
+  local c = g and clh:EditExistingPart(g, nil, tok) or not g and clh:CreateNewPart("PartDataBuildingGroup", tok)
+  wait(function() return api.entity.HaveRequestsCompleted(tok) end)
+  local o = clh:StartEditingPart_Group(c)
+  if not g then o:SetNameFromType(HD.SG.GroupType_Scenery) end
+  return o
+end
+-- ... of a part that was placed or moved, as its sender said. tG: the groups of this message, by the name the sender gave them.
+HD.groupIn = function(clh, obj, a, tG)
+  local sG, m = tostring(a[#a]):match("^T%d*G(%d+):?(%d*)$")
+  if not sG then return end
+  m = math.tointeger(tonumber(m))
+  local id = obj:GetPlacementPartID()
+  local mine, there = HD.SG:TryGetBuildingGroupForPart(id), m and m > 0 and PL:GetPartResourceName(m) and HD.SG:TryGetBuildingGroupForPart(m) or nil
+  if mine and not PL:HasCommittedData(mine) then mine = nil end
+  if mine and (there == nil and not tG[sG] or there == mine) then tG[sG] = tG[sG] or { id = mine } return end   -- (it is in one: moved alone, or with the others)
+  local g = tG[sG]
+  if not g then g = { id = there } tG[sG] = g end
+  if g.id and g.id == mine then return end
+  if not g.o then g.o = HD.groupEdit(clh, g.id) end
+  if mine then HD.groupEdit(clh, mine) end   -- (the game's tools take the old group into the change as well: _EnsureEditingCurrentParents)
+  g.o:AddMember(obj)
+end
+-- parts about to be destroyed leave their groups; a group nobody is in any more goes with them
+HD.groupOut = function(clh, tId, tObj)
+  for i, id in ipairs(tId) do
+    local g = HD.SG:TryGetBuildingGroupForPart(id)
+    if g and tObj[i] then HD.groupEdit(clh, g):RemoveMember(tObj[i]) end
+  end
+end
+HD.groupsEnd = function(clh)
+  local t = clh:GetAllEditedGroupsThatShouldBeDestroyed()
+  if type(t) ~= "table" or next(t) == nil then return end
+  local tok, tC = api.entity.CreateRequestCompletionToken(), {}
+  for _, g in ipairs(t) do for _, m in ipairs(HD.SG:GetGroupMembers(g) or {}) do if not clh:IsEditingPlacementPart(m) then tC[#tC + 1] = clh:EditExistingPart(m, nil, tok) end end end
+  wait(function() return api.entity.HaveRequestsCompleted(tok) end)
+  for _, c in ipairs(tC) do clh:StartEditingPart_Scenery(c) end
+  for _, o in pairs(clh:GetOngoingPartEdits_Group(t) or {}) do o:Destroy() end
+end
 H.PLACE = function(a)
   if not partName(a[3]) then return "REFUSED|PLACE|" .. tostring(a[2]) .. "|unknown part" end
   local clh, tok = newHier(), api.entity.CreateRequestCompletionToken()
@@ -2108,6 +2172,7 @@ H.PLACE = function(a)
   local vPos = setXform(obj, a, 4)
   if a[15] and MPZ.PartSet then MPZ.PartSet.Apply(obj, a[14], a[15]) end
   local id = obj:GetPlacementPartID()
+  HD.groupIn(clh, obj, a, {})
   local bOk = commit(clh, vPos)
   if bOk then idsOf(nFrom)[id] = tonumber(a[2]) end
   return (bOk and "OK" or "REFUSED") .. "|PLACE|" .. a[2] .. "|" .. tostring(id)
@@ -2158,13 +2223,16 @@ H.PARTS = function(a)
   if #t == 0 then return "REFUSED|PARTS|nothing" end
   wait(function() return api.entity.HaveRequestsCompleted(tok) end)
   local vPos
+  local tG = {}
   for _, x in ipairs(t) do
     local obj = clh:StartEditingPart_Scenery(x.c)
     partGround(obj, x.a)
     vPos = setXform(obj, x.a, x.n)
     if x.a[x.n + 11] and MPZ.PartSet then MPZ.PartSet.Apply(obj, x.a[x.n + 10], x.a[x.n + 11]) end
     if x.a[1] == "PLACE" then tMap[#tMap + 1] = { tonumber(x.a[2]), obj:GetPlacementPartID() } end
+    HD.groupIn(clh, obj, x.a, tG)
   end
+  if next(tG) ~= nil then HD.groupsEnd(clh) end
   local bRide = HD.ridesIn(clh, tR)
   local bOk, r = commit(clh, vPos, bRide and MPZ.TrackMsg.Shown or nil), {}
   for i, m in ipairs(tMap) do if bOk and m[1] then idsOf(nFrom)[m[2]] = m[1] end r[i] = tostring(m[1]) .. ":" .. tostring(m[2]) end
@@ -2186,6 +2254,9 @@ H.MOVE = function(a)
   partGround(obj, a)
   local vPos = setXform(obj, a, 3)
   if a[14] and MPZ.PartSet then MPZ.PartSet.Apply(obj, a[13], a[14]) end
+  local tG = {}
+  HD.groupIn(clh, obj, a, tG)
+  if next(tG) ~= nil then HD.groupsEnd(clh) end
   return (commit(clh, vPos) and "OK" or "REFUSED") .. "|MOVE|" .. a[2]
 end
 -- DELETE|id,id,...
@@ -2206,7 +2277,10 @@ H.DELETE = function(a)
   clh:AddPartsToCompositeObject(comp, e)
   local obb = comp:GetOBB()
   local vPos = obb and obb:Pos() or nil
+  local okG, sG = pcall(HD.groupOut, clh, ids, e)
+  if not okG then L("groups of what is demolished: " .. tostring(sG)) end
   comp:Destroy()
+  if okG then HD.groupsEnd(clh) end
   return (commit(clh, vPos) and "OK" or "REFUSED") .. "|DELETE|" .. a[2]
 end
 -- BLUEPRINT|file|px|...|scale  (game-provided blueprint files only)
@@ -2472,13 +2546,16 @@ H.CHUNKS = function(a)
     end
     wait(function() return api.entity.HaveRequestsCompleted(tok) end)
     local vPos
+    local tG = {}
     for _, x in ipairs(tP) do
       local obj = clh:StartEditingPart_Scenery(x.c)
       partGround(obj, x.a)
       vPos = setXform(obj, x.a, x.n)
       if x.a[x.n + 11] and MPZ.PartSet then MPZ.PartSet.Apply(obj, x.a[x.n + 10], x.a[x.n + 11]) end
       if x.n == 4 then tMap[#tMap + 1] = { tonumber(x.a[2]), obj:GetPlacementPartID() } end
+      HD.groupIn(clh, obj, x.a, tG)
     end
+    if next(tG) ~= nil then HD.groupsEnd(clh) end
     if vPos then clh:SetCashPos(vPos) end
   end
   local comp = clh:CreateCompositeObject({})
@@ -3466,6 +3543,9 @@ local function forward(a, res, nFromK)
     if a[8] == "+" then return end
     for _, x in ipairs(a.tBefore or {}) do out(table.concat(x, "|"), nFromK) end
   end
+  -- (the part that names a group: this game's number, marked again for each guest)
+  local function group(s) return s and (s:gsub("^(T%d*G%d+:)(%d+)$", "%1\3%2\4")) end
+  if c == "PLACE" or c == "MOVE" then local b = {} for i = 1, #a do b[i] = a[i] end b[#b] = group(b[#b]) a = b end
   local sRest = function(i) return table.concat(a, "|", i) end
   -- the rest of a PLACE or MOVE: the part ids its settings name (field n) are this game's, marked again for each guest
   local function withIds(i, n)
@@ -3485,6 +3565,7 @@ local function forward(a, res, nFromK)
       if b[1] == "PLACE" then b[2] = tMine[b[2]] or "0" elseif b[1] == "MOVE" then b[2] = "\3" .. b[2] .. "\4" end
       local n = b[1] == "PLACE" and 14 or 13
       if b[n + 1] then b[n] = b[n]:gsub("%d+", "\3%0\4") end
+      if b[1] == "PLACE" or b[1] == "MOVE" then b[#b] = group(b[#b]) end
       t[#t + 1] = table.concat(b, "\29")
     end
     local q = {} for i = 1, #a do q[i] = a[i] end

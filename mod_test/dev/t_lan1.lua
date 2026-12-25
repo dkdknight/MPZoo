@@ -13,6 +13,14 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       local comp = clh:CreateCompositeObject({})
       local e = clh:StartEditingParts_Scenery({ clh:DestroyExistingPart(MPZ.nLanPart) })
       clh:AddPartsToCompositeObject(comp, e)
+      local nG = w.scenery_group:TryGetBuildingGroupForPart(MPZ.nLanPart)
+      if nG then   -- (SceneryEditHelper.Yielding_RemoveCompositeContentsFromParentGroups)
+        local cG = clh:EditExistingPart(nG, nil, tok)
+        while not api.entity.HaveRequestsCompleted(tok) do Y() end
+        local oG = clh:StartEditingPart_Group(cG)
+        for _, o in pairs(e) do oG:RemoveMember(o) end
+        if oG:ShouldDestroyGroup() then oG:Destroy() end
+      end
       local obb = comp:GetOBB() vPos = obb and obb:Pos() or nil
       comp:Destroy()
     else
@@ -21,7 +29,17 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       obj = clh:StartEditingPart_Scenery(c)
       vPos = Vector3:new(t.x, t.y, t.z)
       obj:SetTransform(TransformQ.FromOrPos(Quaternion.FromYawPitchRoll(Vector3:new(0, 0, 0)), vPos), {})
-      if t.sOp == "PLACE" then MPZ.nLanPart = obj:GetPlacementPartID() end
+      if t.sOp == "PLACE" then
+        MPZ.nLanPart = obj:GetPlacementPartID()
+        if obj:IsGridObject() then   -- (as SubModePlacement._EnsureGroupForGridObject: the game does not save it otherwise)
+          local tokG = api.entity.CreateRequestCompletionToken()
+          local cG = clh:CreateNewPart("PartDataBuildingGroup", tokG)
+          while not api.entity.HaveRequestsCompleted(tokG) do Y() end
+          local oG = clh:StartEditingPart_Group(cG)
+          oG:SetNameFromType(w.scenery_group.GroupType_Scenery)
+          oG:AddMember(obj)
+        end
+      end
     end
     if vPos then clh:SetCashPos(vPos) end
     while api.undo.IsPreviewingChangeList() do Y() end
