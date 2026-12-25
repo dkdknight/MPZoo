@@ -7,7 +7,7 @@ local ed, gt, T = W.editors, W.gameterrain, MPZ.tBp
 MPZ.sBp = "started"
 -- (the task is not kept in MPZ.tTasks, and nothing of it is left behind: a hierarchy that holds a loaded blueprint and is
 -- still referenced makes every later LoadBlueprintFromFile fail)
-MPZ.hBp = api.task.Spawn(function()
+MPZ.hBp = MPZ.Coop.AtTools(function()
   local co = coroutine.create(function()
     local function wait(f) while not f() do coroutine.yield() end end
     local function done(wt) wait(function() return api.undo.IsOperationComplete(wt) end) end
@@ -123,7 +123,7 @@ MPZ.hBp = api.task.Spawn(function()
     local ok, err = coroutine.resume(co)
     if not ok then S("ERROR " .. tostring(err)) break end
     if coroutine.status(co) == "dead" then break end
-    if api.task.YieldFrame() then break end
+    if coroutine.yield() then break end
   end
   co = nil MPZ.hBp = nil
   collectgarbage() collectgarbage()

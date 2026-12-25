@@ -8,10 +8,10 @@ local W = api.world.GetWorldAPIs()
 local ed, gt = W.editors, W.gameterrain
 local t = MPZ.tMm
 MPZ.sMm = "running"
-MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+MPZ.tTasks[#MPZ.tTasks + 1] = MPZ.Coop.AtTools(function()
   local pt
   local ok, r = pcall(function()
-    local Y = api.task.YieldFrame
+    local Y = coroutine.yield
     local function M(x) MPZ.log("MMOVE step: " .. x) end
     while api.undo.IsPreviewingChangeList() or api.undo.IsBusy() do Y() end
     local ids, seen = {}, {}

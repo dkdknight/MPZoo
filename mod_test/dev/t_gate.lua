@@ -6,7 +6,7 @@ local W, T = api.world.GetWorldAPIs(), MPZ.tGateDo
 local R, V, ed = W.ridestation, W.volumes, W.editors
 local function S(s) MPZ.sGate = tostring(s) MPZ.log("GATE TEST " .. tostring(s)) end
 MPZ.sGate = "running"
-MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+MPZ.tTasks[#MPZ.tTasks + 1] = MPZ.Coop.AtTools(function()
   local co = coroutine.create(function()
     local Y = coroutine.yield
     local function done(wt) while not api.undo.IsOperationComplete(wt) do Y() end end
@@ -76,7 +76,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     local ok, err = coroutine.resume(co)
     if not ok then S("ERROR " .. tostring(err)) return end
     if coroutine.status(co) == "dead" then return end
-    if api.task.YieldFrame() then return end
+    if coroutine.yield() then return end
   end
 end)
 return "started"

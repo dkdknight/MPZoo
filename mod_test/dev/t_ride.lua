@@ -7,7 +7,7 @@ local W, K, T = api.world.GetWorldAPIs(), api.track, MPZ.tRide
 local ed = W.editors
 local function S(s) MPZ.sRide = tostring(s) MPZ.log("RIDE " .. tostring(s)) end
 MPZ.sRide = "running"
-MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+MPZ.tTasks[#MPZ.tTasks + 1] = MPZ.Coop.AtTools(function()
   local co = coroutine.create(function()
     local Y = coroutine.yield
     local function wait(f, n) local i = 0 while not f() do Y() i = i + 1 if n and i > n then return false end end return true end
@@ -83,7 +83,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     local ok, err = coroutine.resume(co)
     if not ok then S("ERROR " .. tostring(err)) return end
     if coroutine.status(co) == "dead" then return end
-    if api.task.YieldFrame() then return end
+    if coroutine.yield() then return end
   end
 end)
 return "started"

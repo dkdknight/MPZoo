@@ -9,7 +9,7 @@ local function S(s) MPZ.sHand = tostring(s) MPZ.log("HAND " .. tostring(s)) end
 local W = api.world.GetWorldAPIs()
 local ed, gt, vol, T = W.editors, W.gameterrain, W.volumes, MPZ.tHand
 MPZ.sHand = "running"
-MPZ.hHand = api.task.Spawn(function()
+MPZ.hHand = MPZ.Coop.AtTools(function()
   local co = coroutine.create(function()
     local function M(x) MPZ.log("HAND step: " .. x) end   -- (written before each call: a game that stops shows where)
     if T.nPaint then   -- (a covering picked in the browser of the path tool: the n-th of the standard ones, PathEditUIMode.CreateItemCache)
@@ -105,7 +105,7 @@ MPZ.hHand = api.task.Spawn(function()
     local ok, err = coroutine.resume(co)
     if not ok then S("ERROR " .. tostring(err)) break end
     if coroutine.status(co) == "dead" then break end
-    if api.task.YieldFrame() then break end
+    if coroutine.yield() then break end
   end
   co = nil MPZ.hHand = nil
   collectgarbage() collectgarbage()

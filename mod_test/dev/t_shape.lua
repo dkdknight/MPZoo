@@ -7,7 +7,7 @@ local function S(s) MPZ.sShape = tostring(s) MPZ.log("SHAPE " .. tostring(s)) en
 local W = api.world.GetWorldAPIs()
 local ed, gt, vol, T = W.editors, W.gameterrain, W.volumes, MPZ.tShape
 MPZ.sShape = "running"
-MPZ.hShape = api.task.Spawn(function()
+MPZ.hShape = MPZ.Coop.AtTools(function()
   local co = coroutine.create(function()
     local Y = coroutine.yield
     local sType, tStyle, sEdge, tEdge, nClip, nGround = "CutHole", {}, "CutHole", {}, vol.ClipPriority_Magic, vol.GroundedRequest_None
@@ -72,7 +72,7 @@ MPZ.hShape = api.task.Spawn(function()
     local ok, err = coroutine.resume(co)
     if not ok then S("ERROR " .. tostring(err)) return end
     if coroutine.status(co) == "dead" then return end
-    if api.task.YieldFrame() then return end
+    if coroutine.yield() then return end
   end
 end)
 return "started"
