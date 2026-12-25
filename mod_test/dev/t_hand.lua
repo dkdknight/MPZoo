@@ -12,6 +12,16 @@ MPZ.sHand = "running"
 MPZ.hHand = api.task.Spawn(function()
   local co = coroutine.create(function()
     local function M(x) MPZ.log("HAND step: " .. x) end   -- (written before each call: a game that stops shows where)
+    if T.nPaint then   -- (a covering picked in the browser of the path tool: the n-th of the standard ones, PathEditUIMode.CreateItemCache)
+      local D = api.database
+      local q = D.GetPreparedStatementInstance("Paths", "GetPathUIDataForPathCategory")
+      D.BindParameter(q, 1, "Standard") D.BindComplete(q) D.Step(q)
+      local t = D.GetAllResults(q)
+      local x = t[(T.nPaint - 1) % #t + 1]
+      M("covering " .. tostring(x[1]) .. " of " .. #t)
+      vol:SetVCOutlineType(x[2]:lower()) vol:SetVCOutlineSurfaceType(x[3]:lower())
+      if T.vCol then for sTag in pairs(vol:BuildFlexiColours_SurfaceAndCover(vol:GetVCOutlineType(), vol:GetVCOutlineStyle()) or {}) do vol:SetVCSemanticColour(sTag, Vector3:new(T.vCol[1], T.vCol[2], T.vCol[3])) end end
+    end
     for k, v in pairs(T.tVC or {}) do vol["SetVC" .. k](vol, v) end
     while api.undo.IsPreviewingChangeList() or api.undo.IsBusy() do coroutine.yield() end
     local nType = vol["ControlHandlesType_" .. T.sType]

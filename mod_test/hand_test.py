@@ -41,6 +41,12 @@ def span(pc, x0, z0, x1, z1):
     if not on: return None
     a, b = (x0, x1) if abs(x1 - x0) > abs(z1 - z0) else (z0, z1)
     return round(a + on[0] * 0.1, 2), round(a + on[-1] * 0.1, 2)
+def style(pc): return lua(pc, "return MPZ.Coop.PathStyle()", 6)[0]
+def colours(pc, x, z):
+    """the whole style of the path under the middle of the painted stretch, as its outline says"""
+    return lua(pc, """local v=api.world.GetWorldAPIs().volumes local V=require('Vector3') local _,id=v:Raycast(V:new(%s,6,%s),V:new(0,-1,0)) if not id then return 'nothing' end
+local o=v:GetVolumeOutline(id) local s=MPZ.CoopSer.ser local function c(t) local r={} for k,x in pairs(t) do r[#r+1]=tostring(k)..'='..(type(x)=='table' and '{'..c(x)..'}' or type(x)=='userdata' and '?' or s(x)) end table.sort(r) return table.concat(r,',') end
+return tostring(o.sOutlineType)..' '..c(o.tOutlineStyle)..' / '..c(o[1].tEdgeStyle)""".replace('\n', ' ') % (x - 8, z), 6)[0]
 def syncs(): return val(1, 'MPZ.Link.nSyncs'), val(2, 'MPZ.Link.nSyncs')
 if __name__ == '__main__':
     a = sys.argv[1:]
@@ -67,15 +73,20 @@ if __name__ == '__main__':
            ('the end extended', "sType='Expand',x=%s,y=6,z=%s,mx=4" % (xhi - 0.6, z), BOX, 1.0),
            ('a stretch erased with the brush', "sType='DeletePaths',tPts={{%s,2.2,%s},{%s,2.2,%s}},nRadius=1,nHeight=3" % (x + 9, z, x + 10, z), BOX, 1.0),
            ('a corner rounded with the brush', "sType='RoundingPresets',tPts={{%s,2.2,%s}},nRadius=1.2,nHeight=3,tVC={RoundingRadius=1.5}" % (xlo + 0.2, zlo + 0.2), (xlo - 1, zlo - 1, xlo + 3, zlo + 3), 0.2),
-           ('a corner rounded by hand', "sType='Rounding',x=%s,y=6,z=%s,mx=1.2,mz=-1.2" % (xlo + 0.3, zhi - 0.3), (xlo - 1, zhi - 3, xlo + 3, zhi + 1), 0.2))
+           ('a corner rounded by hand', "sType='Rounding',x=%s,y=6,z=%s,mx=1.2,mz=-1.2" % (xlo + 0.3, zhi - 0.3), (xlo - 1, zhi - 3, xlo + 3, zhi + 1), 0.2),
+           ('a stretch painted', "sType='Paint',nPaint=3,vCol={0.8,0.1,0.2},tPts={{%s,2.2,%s},{%s,2.2,%s}},nRadius=1,nHeight=3" % (x - 9, z, x - 8, z), BOX, 1.0),
+           ('painted again otherwise', "sType='Paint',nPaint=6,tPts={{%s,2.2,%s}},nRadius=1,nHeight=3" % (x - 8, z), BOX, 1.0))
     for i, (name, t, box, step) in enumerate(OPS):
-        before = grid(pc, box, step)
+        before = grid(pc, box, step); mine = style(other) if 'Paint' in t else None
         r = hand(pc, t); print('     PC%d: %s' % (pc, r), flush=True)
         if not check('%s by PC%d as the tool does' % (name, pc), r.startswith('DONE'), r[:100]): continue
         time.sleep(5)
         n = differ(before, grid(pc, box, step))
         check('%s: the path changed' % name, n > 0, '%d cell(s) changed' % n)
         same('%s: the same in both games' % name, box, step)
+        if mine:
+            check('%s: the other player keeps the covering they had in hand' % name, mine == style(other) and len(mine) > 40, mine[:60])
+            c = [colours(p, x, z) for p in (1, 2)]; check('%s: the same style, colours included' % name, c[0] == c[1] and len(c[0]) > 40, '%d signs  %s' % (len(c[0]), '' if c[0] == c[1] else (c[0][-160:], c[1][-160:])))
         if i == 0:
             lua(pc, "api.undo.Undo() return 1", 3); time.sleep(8)
             check('%s: after the undo, the path as before' % name, differ(before, grid(pc, box, step)) == 0, '%d cell(s)' % differ(before, grid(pc, box, step)))

@@ -585,8 +585,9 @@ HD.trackLater = function(track)
     end)
   end
 end
--- tKinds: the kinds the others can redo. Not the paint brush (it applies the tool's whole style).
-for _, k in ipairs({ "SurfaceAndSplitEdge", "SurfaceAndMoveEdge", "Expand", "DeletePaths", "Rounding", "RoundingPresets" }) do
+-- tKinds: the kinds the others can redo. The paint brush gives a path the whole style the tool holds: that style goes with it
+-- (HD.style), and the change is made in the other games only if they come to hold exactly the same.
+for _, k in ipairs({ "SurfaceAndSplitEdge", "SurfaceAndMoveEdge", "Expand", "DeletePaths", "Rounding", "RoundingPresets", "Paint" }) do
   local n = vol["ControlHandlesType_" .. k]
   if math.type(n) == "integer" then HD.tKinds[n] = k end
 end
@@ -647,11 +648,46 @@ do
             end
           end
         end
-        rec.tHandles = { comp = comp, sDesc = sDesc }
+        local sStyle = ""
+        if sDesc and tonumber(sDesc:match("^%a%d+%^(%d+)~")) == vol.ControlHandlesType_Paint then
+          local okS, s = pcall(HD.style)
+          if okS and #s < 20000 then sStyle = s else sDesc = false L("the style of the path tool cannot be told: " .. tostring(s):sub(1, 100)) end
+        end
+        rec.tHandles = { comp = comp, sDesc = sDesc, sStyle = sStyle }
       end) end
       return table.unpack(r, 1, r.n)
     end)
   end
+end
+-- What the path tool holds as a style (covering, kerb, railing, supports, sides, colours), as a text that is the same in two
+-- games holding the same style. nil when something of it cannot be written.
+HD.style = function()
+  local function ord(v, d)
+    if type(v) ~= "table" then local s = ser(v) if s:sub(1, 1) == "z" and v ~= nil then error("a " .. type(v)) end return s end
+    if d > 6 then error("too deep") end
+    local r = {}
+    for k, x in pairs(v) do r[#r + 1] = ser(k) .. ord(x, d + 1) end
+    table.sort(r)
+    return "t" .. #r .. ":" .. table.concat(r)
+  end
+  return ord({ T = vol:GetVCOutlineType(), S = vol:GetVCOutlineStyle(), E = vol:GetVCEdgeType(), D = vol:GetVCEdgeStyle() }, 0)
+end
+-- the tool of this game given such a style, as the pipette of the path tool does (PathEditUIMode._SetValuesFromVolume). True when
+-- it then holds just that one.
+HD.setStyle = function(s)
+  local t = deser(s, 1)
+  if type(t) ~= "table" or type(t.T) ~= "string" or type(t.S) ~= "table" or type(t.S.sRenderType) ~= "string" then return false end
+  vol:SetVCOutlineType(t.T)
+  if vol:GetVCOutlineType() ~= t.T then return false end
+  vol:SetVCOutlineSurfaceType(t.S.sRenderType)
+  vol:SetVCKerbType(t.E)
+  vol:SetVCRailingType(type(t.D) == "table" and t.D.sRailingOverrideType or nil)
+  vol:SetVCSupportType(t.S.sSupportType)
+  vol:SetVCSideType(t.S.sSideType and (t.S.sSideType:gsub("_thin$", "")) or nil)
+  local o = { sOutlineType = t.T, tOutlineStyle = t.S }
+  for i, p in ipairs({ { 0, 0 }, { 0, 4 }, { 4, 4 }, { 4, 0 } }) do o[i] = { vPos = Vector3:new(p[1], 0, p[2]), nDepth = 1, sEdgeType = t.E, tEdgeStyle = t.D } end
+  vol:SetFlexiColoursFromOutline(o, 1)
+  return HD.style() == s
 end
 -- The settings of the path tool that the game reads when handles are changed (how far a corner is rounded, what wins where
 -- two paths meet...): the others use the sender's for that change, then get their own back.
@@ -1583,7 +1619,7 @@ rawset(undo, "CommitPreview", function(pt, ...)
           okP, sPts = pcall(HD.handPts, h.sDesc, sX)
         end
         if okP and sPts then
-          out("HANDLES|" .. h.sDesc .. "|" .. HD.vcText() .. "|" .. sX .. "|" .. tostring(terAct(h.comp)))
+          out("HANDLES|" .. h.sDesc .. "|" .. HD.vcText() .. "|" .. sX .. "|" .. tostring(terAct(h.comp)) .. "|" .. h.sStyle)
           L("commit of path handles " .. h.sDesc:sub(1, 120) .. ", checked around " .. tostring(sPts))
           fnAfterCommit = HD.printLater(sPts)
         else L("commit of path handles the others cannot find again") end
@@ -2442,7 +2478,7 @@ HD.handPts = function(sDesc, sX)
   end
   return #t > 0 and table.concat(t, ";") or nil
 end
-MPZ.Coop.VolPrint, MPZ.Coop.HandPts = HD.volPrint, HD.handPts
+MPZ.Coop.VolPrint, MPZ.Coop.HandPts, MPZ.Coop.PathStyle = HD.volPrint, HD.handPts, HD.style
 local function handlesDo(a, sKind, nWant, sRest)
   local tSel, n = {}, 0
   local function int(s, lo, hi) local x = math.tointeger(tonumber(s)) return x and x >= lo and x <= hi and x or nil end
@@ -2486,7 +2522,7 @@ local function handlesDo(a, sKind, nWant, sRest)
   return (ok and "OK" or "REFUSED") .. "|HANDLES|" .. tostring(why)
 end
 -- HANDLES|F<n>^type~flags~ray start~ray direction~hit, or B<n>^type~flags~place~radius~height^...|settings|transform of the
--- composite (10 fields)|terrain action: a path that exists, changed with one of the path editing tools
+-- composite (10 fields)|terrain action|style of the tool (paint brush): a path that exists, changed with one of the path editing tools
 H.HANDLES = function(a)
   local sKind, sN, sRest = tostring(a[2]):match("^([FB])(%d+)%^(.*)$")
   if not sKind or not a[14] then return "REFUSED|HANDLES|not understood" end
@@ -2509,8 +2545,20 @@ H.HANDLES = function(a)
       if not okS then sBad = k .. ": " .. tostring(err) end
     end end
   end
+  -- (the paint brush: with the style of the sender, then this player has their own again)
+  local sMine
+  if not sBad and a[15] and a[15] ~= "" then
+    local okM, s = pcall(HD.style)
+    if not okM then sBad = "style: " .. tostring(s)
+    else
+      sMine = s
+      local okS, b = pcall(HD.setStyle, a[15])
+      if not okS or not b then sBad = "style: " .. (okS and "not the same here" or tostring(b)) end
+    end
+  end
   local ok, r = true, nil
   if not sBad then ok, r = pcall(handlesDo, a, sKind, tonumber(sN), sRest) end
+  if sMine and sMine ~= a[15] then local okB, b = pcall(HD.setStyle, sMine) if not okB or not b then L("path tool: its style is not quite what it was: " .. tostring(b)) end end
   for k, x in pairs(tBack) do pcall(function() if vol["GetVC" .. k](vol) == x.new then vol["SetVC" .. k](vol, x.old) end end) end
   if sBad then return "REFUSED|HANDLES|setting " .. sBad:sub(1, 60) end
   if not ok then error(r, 0) end
