@@ -64,7 +64,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     wt, pt = api.undo.PreviewChangeList(cl)
     while wt == nil or pt == nil do Y() wt, pt = api.undo.PreviewChangeList(cl) end
     while not api.undo.IsOperationComplete(wt) do Y() end
-    for _ = 1, 20 do if track and #ids == 0 then comp:SetTransform(comp:GetTransform(), {}) end Y() end
+    for _ = 1, 20 do Y() end
     local p1, f1 = comp:GetPosition(), comp:GetQuaternion():GetF()
     M("placement asked")
     clh:BeginVolumeModificationsBlock()

@@ -478,7 +478,7 @@ do
     local v = Vector3:new(p:GetX() + n(0), p:GetY() + n(1), p:GetZ() + n(2))
     local q = TransformQ.FromOrPos(Quaternion.FromFU(R(b.F), R(b.U)), v)
     comp:SetTransform(q, {})
-    return v, function() comp:SetTransform(q, {}) end
+    return v
   end
   -- a movement read from a message: a forward and an up of length one, square to each other, and no scale
   HD.rigid = function(a, i, bScaled)
@@ -2102,12 +2102,12 @@ HD.ridesOf = function(s)
   end
   return t
 end
--- ... given to the change. The function puts them there again while it is shown (see trackmsg.lua, Move)
+-- ... given to the change. True when there is one: the change is shown for a few frames before it is made (trackmsg.lua, Shown)
 HD.ridesIn = function(clh, t)
-  if #t == 0 then return nil end
+  if #t == 0 then return false end
   local x = { move = api.track.MoveTrack, applyMove = HD.applyMove, ground = HD.rideGround }
-  local fn = MPZ.TrackMsg.Put(clh, t[1], x)
-  return fn
+  MPZ.TrackMsg.Put(clh, t[1], x)
+  return true
 end
 -- PARTS|item<30>item...   several PLACE and MOVE at once (their "|" written <29>), one change
 H.PARTS = function(a)
@@ -2131,8 +2131,8 @@ H.PARTS = function(a)
     if x.a[x.n + 11] and MPZ.PartSet then MPZ.PartSet.Apply(obj, x.a[x.n + 10], x.a[x.n + 11]) end
     if x.a[1] == "PLACE" then tMap[#tMap + 1] = { tonumber(x.a[2]), obj:GetPlacementPartID() } end
   end
-  local fnRide = HD.ridesIn(clh, tR)
-  local bOk, r = commit(clh, vPos, fnRide and function() for _ = 1, 20 do fnRide() coroutine.yield() end return true end), {}
+  local bRide = HD.ridesIn(clh, tR)
+  local bOk, r = commit(clh, vPos, bRide and MPZ.TrackMsg.Shown or nil), {}
   for i, m in ipairs(tMap) do if bOk and m[1] then idsOf(nFrom)[m[2]] = m[1] end r[i] = tostring(m[1]) .. ":" .. tostring(m[2]) end
   if nSkip > 0 then L("PARTS: " .. nSkip .. " unknown here") end
   return (bOk and "OK" or "REFUSED") .. "|PARTS|" .. table.concat(r, ",")
@@ -2283,7 +2283,7 @@ end
 local function pv(s) local x, y, z = s:match("([^,]+),([^,]+),([^,]+)") return Vector3:new(tonumber(x), tonumber(y), tonumber(z)) end
 local function decList(s) local r, n = {}, 0 for part in (s .. "~"):gmatch("(.-)~") do n = n + 1 r[n] = dec(part) end return r, n end
 -- preview + commit for hierarchies that modify volumes (paths, blueprints): the Lua side must feed the approx result back
-local function commitVol(clh, tCheckpoint, fnEach)   -- (fnEach: done at each frame while it is shown, twenty at least)
+local function commitVol(clh, tCheckpoint, bShown)   -- (bShown: shown for twenty frames at least, a ride is in it)
   local puppets = api.world.GetWorldAPIs().scenery_puppets
   acquire()
   local cl = clh:GetFullUndoChangeList()
@@ -2293,10 +2293,9 @@ local function commitVol(clh, tCheckpoint, fnEach)   -- (fnEach: done at each fr
   local bApprox
   for i = 1, 300 do
     wait(function() return not puppets:HasPartsRequiringUpdate() end)
-    if fnEach then fnEach() end
     bApprox = api.undo.CanCommitPreviewApprox(pt)
     if bApprox ~= nil then clh:SetCanCommitResultModifyVolumes(bApprox) end
-    if bApprox and (not fnEach or i >= 20) then break end
+    if bApprox and (not bShown or i >= 20) then break end
     coroutine.yield()
   end
   clh:BeginVolumeModificationsBlock()
@@ -2452,9 +2451,9 @@ H.CHUNKS = function(a)
   for _, id in ipairs(ids) do clh:AddVolumeChunkToCompositeObject(comp, id, a[3] == "1", false) end
   if nAct then volTerrain(comp, nAct) end
   setXform(comp, a, 4)
-  local fnRide = HD.ridesIn(clh, tR)
+  local bRide = HD.ridesIn(clh, tR)
   clh:EndVolumeModificationsBlock()
-  local ok, why = commitVol(clh, #tP == 0 and {}, fnRide)
+  local ok, why = commitVol(clh, #tP == 0 and {}, bRide)
   if not ok then return "REFUSED|CHUNKS|" .. #ids .. "|" .. tostring(why) end
   if #tP == 0 then return "OK|CHUNKS|" .. #ids end
   postOps(clh)

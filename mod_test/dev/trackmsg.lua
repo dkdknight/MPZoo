@@ -385,22 +385,18 @@ end
 function M.Put(clh, t, x)
   local comp = clh:CreateCompositeObject({})
   x.move(clh, comp, t.track)
-  local vPos, fnAgain = x.applyMove(comp, t.tX, 1)   -- (the message holds the movement, not a place)
+  local vPos = x.applyMove(comp, t.tX, 1)   -- (the message holds the movement, not a place)
   if x.ground then x.ground(comp, t.sAct) end
-  return fnAgain, vPos
+  return vPos
 end
+-- a ride that turns is "obstructed" by itself for the first frames it is shown. Nothing moves meanwhile: see Gate
+function M.Shown() for _ = 1, 20 do coroutine.yield() end return true end
 function M.Move(a, x)
   local t, sWhy = M.Take(a[2], a[3], x, a[4])
   if not t then return "REFUSED|RIDEMOVE|" .. sWhy end
   local clh = x.newHier()
-  local fnAgain, vPos = M.Put(clh, t, x)
-  -- (put there again for a few frames once shown, as the tool does: a ride that turns was "obstructed" by itself otherwise)
-  local function shown()
-    local nWay = MPZ.nMoveWay or 1
-    for i = 1, 20 do if fnAgain and (nWay == 1 or nWay == 3 and i == 2) then fnAgain() end coroutine.yield() end
-    return true
-  end
-  return (x.commit(clh, vPos, shown) and "OK" or "REFUSED") .. "|RIDEMOVE"
+  local vPos = M.Put(clh, t, x)
+  return (x.commit(clh, vPos, M.Shown) and "OK" or "REFUSED") .. "|RIDEMOVE"
 end
 -- RPRINT|ride|print: the same track here?
 function M.Same(a, x)
