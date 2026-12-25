@@ -6,7 +6,7 @@ ok = n = 0
 def check(name, cond, info=''):
     global ok, n; n += 1; ok += bool(cond); print('%s %-66s %s' % ('PASS' if cond else 'FAIL', name, info), flush=True)
 def both(c, t=5): return val(1, c, t), val(2, c, t)
-PRINT = "(function() local r={} for _,n in pairs(api.world.GetWorldAPIs().rides:GetAllRides() or {}) do local h=api.track.GetTrackHolder(n) r[#r+1]=tostring(MPZ.SetSync.RideKey(n))..' '..api.track.GetRideType(h)..' '..MPZ.TrackMsg.Print(h)..' free='..#(api.track.GetFreeEnds(h) or {}) end table.sort(r) return #r..': '..table.concat(r,' / ') end)()"
+PRINT = "(function() local r={} for _,n in pairs(api.world.GetWorldAPIs().rides:GetAllRides() or {}) do local h=api.track.GetTrackHolder(n) r[#r+1]=tostring(MPZ.SetSync.RideKey(n))..' '..api.track.GetRideType(h)..' '..MPZ.TrackMsg.Print(h)..' free='..#(api.track.GetFreeEnds(h) or {}) for _,e in pairs(api.world.GetWorldAPIs().rides:GetStationsForRide(n) or {}) do r[#r]=r[#r]..' ['..MPZ.TrackMsg.Gates(e)..']' end end table.sort(r) return #r..': '..table.concat(r,' / ') end)()"
 def same(name, old, sec=14):
     t0 = time.time(); a = b = ''
     while time.time() - t0 < sec:
@@ -18,6 +18,12 @@ def do(pc, s, sec=20):
     lua(pc, "MPZ.tTrackDo={%s} return dofile('%st_track.lua')" % (s, D), 4); t0 = time.time(); r = ''
     while time.time() - t0 < sec:
         time.sleep(0.8); r = val(pc, 'tostring(MPZ.sTrack)')
+        if r != 'running': return r
+    return r
+def gate(pc, s, sType, dx=0, dz=0, sec=20):
+    lua(pc, "MPZ.tGateDo={s='%s',sType='%s',dx=%g,dz=%g} return dofile('%st_gate.lua')" % (s, sType, dx, dz, D), 4); t0 = time.time(); r = ''
+    while time.time() - t0 < sec:
+        time.sleep(0.8); r = val(pc, 'tostring(MPZ.sGate)')
         if r != 'running': return r
     return r
 def undo(pc, s):
@@ -38,6 +44,10 @@ u = both(PRINT)[0]; none = u
 for pc in (1, 2):
     who = 'PC%d' % pc
     r = build(pc, 'false'); check('%s places a station' % who, r.startswith('DONE'), r[:160]); u = same('... the same ride in both games', u); st = u
+    r = gate(pc, 'N', 'Entrance', 5, 3); check('%s gives it a way in' % who, r.startswith('DONE'), r[:160]); u = same('... the same way in', u)
+    r = gate(3 - pc, 'N', 'Exit', 5, -3); check('the other player a way out', r.startswith('DONE'), r[:160]); u = same('... the same way out', u)
+    r = gate(pc, 'M', 'Entrance', 5, 0); check('%s moves the way in' % who, r.startswith('DONE'), r[:160]); u = same('... moved in both games', u)
+    r = gate(pc, 'D', 'Exit'); check('%s deletes the way out' % who, r.startswith('DONE'), r[:160]); u = same('... deleted in both games', u); st = u
     r = do(pc, "s='add'"); check('%s adds a piece' % who, r.startswith('DONE'), r[:160]); u = same('... the same track', u); one = u
     undo(pc, 'Undo'); u = same('... undone', u); check('... as before it', u == st, u[:120])
     undo(pc, 'Redo'); u = same('... done again', u); check('... as after it', u == one, u[:120])

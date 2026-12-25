@@ -32,6 +32,9 @@ for x, z in ((X, Z), (X, Z - 150), (330, -250), (250, -420)):
     if r.startswith('DONE'): break
 check('a ride built by the host as the tools of the game do', r.startswith('DONE'), r[:200]); time.sleep(8)
 u = same('the same rides, stations and rules in both games', sec=60)
+for t, dz in (('Entrance', 3), ('Exit', -3)):   # (without them the game lets nobody test or open the ride)
+    lua(1, "MPZ.tGateDo={s='N',sType='%s',dx=5,dz=%d} return dofile('%st_gate.lua')" % (t, dz, D), 4); time.sleep(5); print('     %s: %s' % (t, val(1, 'tostring(MPZ.sGate)')[:200]))
+u = same('... with a way in and a way out', sec=20)
 check('there is a ride to try', int(u.split()[0]) > 0 if u.split()[0].isdigit() else False, u[:100])
 s1 = val(2, 'MPZ.Link.nSyncs'); print('     zoo sent again for the ride: %s -> %s' % (s0, s1))
 # (a change of the window of the ride, made and committed as the edit mode does)

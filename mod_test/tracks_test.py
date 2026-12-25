@@ -28,7 +28,7 @@ api = { track = { PreviewAdd = 1, PreviewReplace = 2,
   CreateHolder = function(t) return { type = t, list = {}, at = "0" } end, GetRideType = function(t) return t.type end,
   GetTrackEntity = function(t) return t.e end, GetTrackHolder = function(e) for _, t in ipairs(TRACKS) do if t.e == e then return t end end end,
   IsStationElement = function(_, el) assert(ELS[el], "THE GAME STOPS") return el == "station" end, IsFlexibleElement = function(_, el) assert(ELS[el], "THE GAME STOPS") return el == "std" end,
-  GetElementName = function(x) return known(x).el end, GetTrackParams = function(x) return known(x).params end,
+  GetElementName = function(x) return known(x).el end, GetTrackParams = function(x) local s, b = known(x), false for _, t in ipairs(TRACKS) do for _, y in ipairs(t.list) do b = b or y == x end end assert(b, "THE GAME STOPS: not in the world yet") return s.params end,
   CreateSelectionOfSingleSection = function(x) error("THE GAME STOPS: a piece is not an object of the world") end,
   CreateSelectionOfWholeTrack = function(t) local r = {} for i = #t.list, 1, -1 do r[#r + 1] = t.list[i] end return selOf(t, r) end,
   ReverseSelection = function(s) local r = {} for i = #s.ids, 1, -1 do r[#r + 1] = s.ids[i] end local n = selOf(s.track, r) n.bRev = true return n end,
@@ -56,7 +56,7 @@ local function hier() return { GetTerrainEditOperation = function() end, AddCash
 local function run(h) for _, f in ipairs(h) do f() end end
 local X = { newHier = hier, wait = function(f) assert(f()) end, move = api.track.MoveTrack, rigid = function(t) for i = 1, 10 do if not tonumber(t[i]) then return false end end return true end,
   setXform = function(c, t) c.at = t[1] .. " " .. t[2] .. " " .. t[3] end, commit = function(h) if REFUSE then return false end run(h) return true end }
-function player(f) local h = hier() tHier[h] = {} f(h) local t = tHier[h].tTrack run(h) return MPZ.TrackMsg.Text(t) end
+function player(f) local h = hier() tHier[h] = {} f(h) local t = tHier[h].tTrack if t.comp then t.sAt = t.comp.at:gsub(" ", "|") .. "|0|0|0|0|1|0|1" end run(h) return MPZ.TrackMsg.Text(t) end
 local HANDLE = { TRACK = "Track", RIDE = "Ride", RIDEDEL = "Remove", RIDEMOVE = "Move", RPRINT = "Same" }
 function recv(s) local a = {} for p in (s .. "|"):gmatch("(.-)|") do a[#a + 1] = p end bRemote = true local ok, r = pcall(MPZ.TrackMsg[HANDLE[a[1]]], a, X) bRemote = false return ok and r or "ERROR " .. tostring(r) end
 function P(x, y, z, t) return jp(vec(x, y, z), vec(0.1, 0, 0), t or 0) end

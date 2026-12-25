@@ -167,15 +167,16 @@ function M.Hook(tHier, fnRemote, fnXform, fnOwner)
     t.sKind, t.sKey, t.track = sKind, sKey, track
   end
   local function tun(b) return b and "1" or "0" end
-  put("AddSelection", function(t, sel, _, b1, b2) of(t, sel:GetTrack(), "TRACK") t.ops[#t.ops + 1] = "A~" .. tun(b1) .. tun(b2) .. "~" .. M.Pieces(sel) end)
-  put("RemoveSelection", function(t, sel) of(t, sel:GetTrack(), "TRACK") t.ops[#t.ops + 1] = "D~0~" .. M.Pieces(sel) end)
-  put("ReplaceSelection", function(t, old, new, _, b) of(t, old:GetTrack(), "TRACK") t.ops[#t.ops + 1] = "R~" .. tun(b) .. "~" .. M.Pieces(old) .. "~" .. M.Pieces(new) end)
+  -- (a new piece is only kept here, and read once the change is made: reading one that is not in the world yet stops the game.
+  -- A piece that goes is read at once.)
+  put("AddSelection", function(t, sel, _, b1, b2) of(t, sel:GetTrack(), "TRACK") t.ops[#t.ops + 1] = { "A~" .. tun(b1) .. tun(b2) .. "~", sel } end)
+  put("RemoveSelection", function(t, sel) of(t, sel:GetTrack(), "TRACK") t.ops[#t.ops + 1] = { "D~0~" .. M.Pieces(sel) } end)
+  put("ReplaceSelection", function(t, old, new, _, b) of(t, old:GetTrack(), "TRACK") t.ops[#t.ops + 1] = { "R~" .. tun(b) .. "~" .. M.Pieces(old) .. "~", new } end)
   put("RemoveHolder", function(t, track) of(t, track, "RIDEDEL") end)
   put("AddAndMoveTrack", function(t, comp, track)
     assert(t.sKind == nil, "two rides in one change")
     t.sKind, t.sType, t.comp, t.track = "RIDE", K.GetRideType(track), comp, track
     assert(clean(t.sType), "type")
-    t.ops[1] = M.Pieces(K.CreateSelectionOfWholeTrack(track))
   end)
   put("MoveTrack", function(t, comp, track) of(t, track, "RIDEMOVE") t.comp = comp end)
   -- (colours of the track or of the trains: not described yet)
@@ -222,7 +223,8 @@ function M.Hook(tHier, fnRemote, fnXform, fnOwner)
   M.fnXform = fnXform
   return tUndo
 end
--- the message of a change being committed, or nil and why
+-- the message of a change being committed, or nil and why. TRACK and RIDE: asked once the change is made (M.After)
+M.tAfter = { TRACK = true, RIDE = true }
 function M.Text(t, rec)
   if t.sBad then return nil, t.sBad end
   if t.sKind == "GATE" then
@@ -236,10 +238,12 @@ function M.Text(t, rec)
   end
   if t.sKind == "TRACK" then
     if #t.ops == 0 then return nil, "nothing in it" end
-    return "TRACK|" .. t.sKey .. "|" .. table.concat(t.ops, "^")
+    local r = {}
+    for i, op in ipairs(t.ops) do r[i] = op[1] .. (op[2] and M.Pieces(op[2]) or "") end
+    return "TRACK|" .. t.sKey .. "|" .. table.concat(r, "^")
   elseif t.sKind == "RIDEDEL" then return "RIDEDEL|" .. t.sKey
   elseif t.sKind == "RIDEMOVE" then return "RIDEMOVE|" .. t.sKey .. "|" .. M.fnXform(t.comp):gsub("|", ",")
-  elseif t.sKind == "RIDE" then return "RIDE|" .. t.sType .. "|" .. M.fnXform(t.comp):gsub("|", ",") .. "|" .. t.ops[1] end
+  elseif t.sKind == "RIDE" then return "RIDE|" .. t.sType .. "|" .. t.sAt:gsub("|", ",") .. "|" .. M.Pieces(K.CreateSelectionOfWholeTrack(t.track)) end
   return nil, "kind"
 end
 -- Received. x = what coop.lua lends: newHier, commit, setXform, rigid, wait.

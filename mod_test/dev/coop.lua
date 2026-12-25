@@ -1437,7 +1437,17 @@ rawset(undo, "CommitPreview", function(pt, ...)
       end
       if not rec then L(tPost[pt] and "commit of what the game adds after a placement (the other games make their own)" or "commit of unknown change list") return end
       if rec.tTrack and MPZ.TrackMsg and not rec.tTrains and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps == 0 and not fnAfterCommit then
-        local okT, sMsg, sWhy = pcall(MPZ.TrackMsg.Text, rec.tTrack, rec)
+        local tT = rec.tTrack
+        if MPZ.TrackMsg.tAfter[tT.sKind] and not tT.sBad then
+          if tT.comp then tT.sAt = xform(tT.comp) end
+          fnAfterCommit = function()
+            local okT, sMsg, sWhy = pcall(MPZ.TrackMsg.Text, tT, rec)
+            if okT and sMsg and #sMsg < 200000 then out(sMsg) HD.trackLater(tT.track)()
+            else uncovered("a track this game could not describe: " .. tostring(okT and sWhy or sMsg):sub(1, 120)) end
+          end
+          return
+        end
+        local okT, sMsg, sWhy = pcall(MPZ.TrackMsg.Text, tT, rec)
         if okT and sMsg and #sMsg < 200000 then
           out(sMsg)
           if rec.tTrack.sKind ~= "RIDEDEL" and rec.tTrack.sKind ~= "GATE" then fnAfterCommit = HD.trackLater(rec.tTrack.track) end
