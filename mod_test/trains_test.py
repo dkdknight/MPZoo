@@ -40,5 +40,5 @@ c = a.CALLS
 bad = [a.recv(x) for x in ('TRAINS|N|1.00,2.00,3.00|7', 'TRAINS|N|1.00,2.00,3.00|0', 'TRAINS|S|1.00,2.00,3.00|99', 'TRAINS|S|1.00,2.00,3.00|nan', 'TRAINS|X|1.00,2.00,3.00|2', 'TRAINS|N|9.00,2.00,3.00|2', 'TRAINS|N|1.00,2.00,3.00|', 'TRAINS')]
 check('a wrong value, an unknown ride: refused, nothing reaches the game', all(x.startswith('REFUSED') for x in bad) and a.CALLS == c, bad)
 a.REFUSE = True; check('the game refuses the change: said so (the zoo is then sent)', a.recv('TRAINS|N|1.00,2.00,3.00|2') == 'REFUSED|TRAINS|N')
-check('the messages go on to the third player, and a refusal sends the zoo', 'TRAINS = true' in src and 'a[2] == "TRAINS" then uncovered(' in src)
+check('the messages go on to the third player, and a refusal sends the zoo', 'TRAINS = true' in src and 'a[2] == "TRAINS" or' in src)
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

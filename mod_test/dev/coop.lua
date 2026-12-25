@@ -491,6 +491,30 @@ for _, x in ipairs({ { api.world.GetWorldAPIs().flatrides, "MoveFlatRide", 2 }, 
     if okS then HD.tRide[#HD.tRide + 1] = { o, k, prev } end
   end
 end
+-- The track of a ride built, changed or removed, and a ride placed or moved alone: described piece by piece (trackmsg.lua)
+do
+  local okT, rT = pcall(dofile, MPZ.sBase .. "trackmsg.lua")
+  L("trackmsg.lua -> " .. tostring(okT) .. " " .. tostring(rT))
+  if okT then
+    local okH, tH = pcall(MPZ.TrackMsg.Hook, tHier, function() return bRemote end, function(o) return HD.xform(o) end)
+    if okH then HD.tTrackHook = tH else L("trackmsg.lua: " .. tostring(tH)) MPZ.TrackMsg = nil end
+  else MPZ.TrackMsg = nil end
+end
+-- once a change of a track is done, what the whole track looks like: a game where it came out otherwise says so
+HD.trackLater = function(track)
+  return function()
+    MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+      local n = 0
+      while (MPZ.Coop.bBusy or api.undo.IsBusy() or MPZ.bFrozen) and n < 900 do n = n + 1 if api.task.YieldFrame() or bStop then return end end
+      for _ = 1, 4 do if api.task.YieldFrame() or bStop then return end end
+      local ok, s = pcall(function()
+        local e = api.track.GetTrackEntity(track)
+        return e and "RPRINT|" .. assert(MPZ.SetSync.RideKey(e), "no station") .. "|" .. MPZ.TrackMsg.Print(track)
+      end)
+      if ok and s and not MPZ.bFrozen then MPZ.Coop.Out(s) elseif not ok or MPZ.bFrozen then L("track not described: " .. tostring(s)) HD.uncovered("the track of a ride this game could not describe to the others") end
+    end)
+  end
+end
 -- tKinds: the kinds the others can redo. Not the paint brush (it applies the tool's whole style), and not yet the rounding of
 -- corners (no test could make one: until one does, the whole zoo goes, as before).
 for _, k in ipairs({ "SurfaceAndSplitEdge", "SurfaceAndMoveEdge", "Expand", "DeletePaths" }) do
@@ -1378,6 +1402,7 @@ local function release()
   bSusp = false
 end
 -- the safety net: a change this file cannot describe to the others ends with the whole zoo being shared (link.lua)
+HD.uncovered = function(sWhy) return uncovered(sWhy) end
 uncovered = function(sWhy)
   if MPZ.bCoopMute then return end
   L("NOT COVERED: " .. sWhy)
@@ -1411,6 +1436,16 @@ rawset(undo, "CommitPreview", function(pt, ...)
         out(tLake[pt]) return
       end
       if not rec then L(tPost[pt] and "commit of what the game adds after a placement (the other games make their own)" or "commit of unknown change list") return end
+      if rec.tTrack and MPZ.TrackMsg and not rec.tTrains and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps == 0 and not fnAfterCommit then
+        local okT, sMsg, sWhy = pcall(MPZ.TrackMsg.Text, rec.tTrack)
+        if okT and sMsg and #sMsg < 200000 then
+          out(sMsg)
+          if rec.tTrack.sKind ~= "RIDEDEL" then fnAfterCommit = HD.trackLater(rec.tTrack.track) end
+          return
+        end
+        tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a track: " .. tostring(okT and sWhy or sMsg)) return
+      end
+      if rec.tTrack and rec.tTrack.sKind ~= "RIDEMOVE" then tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a ride changed with something else") end
       if rec.tTrains and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps == 0 and not fnAfterCommit then   -- (one change here, one there)
         local t = {}
         for _, sK in ipairs({ "N", "S" }) do if rec.tTrains[sK] then t[#t + 1] = sK .. "|" .. rec.tTrains[sK] end end
@@ -2980,6 +3015,15 @@ H.TRAINS = function(a)
   prev(tr, clh, holder, v)
   return (commit(clh) and "OK" or "REFUSED") .. "|TRAINS|" .. sK
 end
+-- the track of a ride (trackmsg.lua)
+for sK, sF in pairs({ TRACK = "Track", RIDE = "Ride", RIDEDEL = "Remove", RIDEMOVE = "Move", RPRINT = "Same" }) do
+  H[sK] = function(a)
+    if not MPZ.TrackMsg then return "REFUSED|" .. sK .. "|no track module" end
+    acquire() wait(idle) strokeEnd()
+    if sK == "RPRINT" then for _ = 1, 4 do coroutine.yield() end wait(idle) end
+    return MPZ.TrackMsg[sF](a, { newHier = newHier, commit = commit, setXform = setXform, rigid = HD.rigid, wait = wait, move = api.track.MoveTrack })
+  end
+end
 H.UNDO = function() acquire() wait(idle) strokeEnd() if not api.undo.CanUndo() then return "REFUSED|UNDO" end local t = prevUndo() if t == nil then return "REFUSED|UNDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|UNDO" end
 H.REDO = function() acquire() wait(idle) strokeEnd() if not api.undo.CanRedo() then return "REFUSED|REDO" end local t = prevRedo() if t == nil then return "REFUSED|REDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|REDO" end
 H.PING = function(a) return "PONG|" .. tostring(a[2]) end
@@ -3007,7 +3051,7 @@ MPZ.tTasks = MPZ.tTasks or {}
 -- Host with several guests: an action a guest made, once applied here, goes on to the other guests as if the host had made
 -- it (with each one's ids). The actions that carry part ids are rewritten; the others carry none and go as they are.
 local tForward = { REPAIR = true, PLACE = true, MOVE = true, DELETE = true, BLUEPRINT = true, PATH = true, DELCHUNK = true, DELVOL = true, OUTLINE = true,
-  TERRAIN = true, CKPT = true, STAMP = true, LAKE = true, HANDLES = true, HPRINT = true, CHUNKS = true, LAKEOP = true, LPRINT = true, BARRIER = true, TRAINS = true, UNDO = true, REDO = true, STAFF = true, ANIMAL = true, ZONE = true, SET = true, SPEED = true, PARTS = true, MARKET = true, OPTIONS = true, DIFFICULTY = true }
+  TERRAIN = true, CKPT = true, STAMP = true, LAKE = true, HANDLES = true, HPRINT = true, CHUNKS = true, LAKEOP = true, LPRINT = true, BARRIER = true, TRAINS = true, TRACK = true, RIDE = true, RIDEDEL = true, RIDEMOVE = true, RPRINT = true, UNDO = true, REDO = true, STAFF = true, ANIMAL = true, ZONE = true, SET = true, SPEED = true, PARTS = true, MARKET = true, OPTIONS = true, DIFFICULTY = true }
 local function forward(a, res, nFromK)
   if not (bLink and MPZ.Link.sRole == "host") then return end
   local tOthers = {}
@@ -3138,7 +3182,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TERRAIN" or a[2] == "LAKE" or a[2] == "STAMP") then uncovered("ground or water the other game could not change: " .. s:sub(1, 80)) end
             -- (not CloseAttraction: the tool that has just placed a ride closes its station before the others have it)
             if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "SET" and HD.tRideSet[a[3]] then uncovered("a setting of a ride the other game could not change: " .. s:sub(1, 80)) end
-            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "TRAINS" then uncovered("the trains of a ride the other game could not change: " .. s:sub(1, 80)) end
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TRAINS" or a[2] == "TRACK" or a[2] == "RIDE" or a[2] == "RIDEDEL" or a[2] == "RIDEMOVE" or a[2] == "RPRINT") then uncovered("a ride the other game could not change: " .. s:sub(1, 80)) end
             if a[1] == "OK" and a[2] == "HPRINT" then tStats.nPathSame = (tStats.nPathSame or 0) + 1 end
             if a[1] == "OK" and a[2] == "LPRINT" then tStats.nLakeSame = (tStats.nLakeSame or 0) + 1 end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "LAKEOP" or a[2] == "LPRINT") then uncovered("a lake the other game did not cut or join the same way: " .. s:sub(1, 80)) end
@@ -3236,6 +3280,7 @@ MPZ.Coop.Uninstall = function()
   rawset(undo, "Undo", prevUndo) rawset(undo, "Redo", prevRedo) rawset(undo, "Checkpoint", prevCheckpoint)
   if prevStampShape then rawset(api.world.GetWorldAPIs().scenery_terrain, "SetTerrainStampShape", prevStampShape) end
   for k, f in pairs(tUndoPrev) do rawset(undo, k, f) end
+  for i = #(HD.tTrackHook or {}), 1, -1 do local x = HD.tTrackHook[i] pcall(rawset, x[1], x[2], x[3]) end   -- (on top of the next ones: first)
   for _, x in ipairs(HD.tRide) do pcall(rawset, x[1], x[2], x[3]) end
   for _, x in ipairs(HD.tTrainHook or {}) do pcall(rawset, x[1], x[2], x[3]) end
   for k, f in pairs(HD.tLakePrev or {}) do pcall(rawset, gt, k, f) end

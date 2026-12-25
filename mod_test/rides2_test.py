@@ -47,8 +47,9 @@ if int(u.split()[0]) > 0 if u.split()[0].isdigit() else False:
                            ('name of the ride', "api.track.SetRideName(api.track.GetTrackHolder(n),'Petit train %d')" % pc),
                            ('speed', CHANGE % "local c,lo,hi=W.track:GetPoweredTrainsSpeed_Current_Min_Max(o) W.track:SetPoweredTrainsSpeed(h,o,c>(lo+hi)/2 and lo or hi)"),
                            ('number of trains', CHANGE % "local lo,hi=W.track:GetMinMaxTrains(o) local c=W.track:GetNumTrains(o) W.track:SetNumTrains(h,o,c<hi and c+1 or lo)"),
-                           ('tests started', "R:TestRide(n)"), ('ride closed', "R:CloseRide(n)")):
+                           ('tests started', "if not R:CanBeTested(n) then return 'skip' end R:TestRide(n)"), ('ride closed', "R:CloseRide(n)")):
             r = lua(pc, W + FIRST + code + " return 'done'", 4)[0]
+            if r == 'skip': print('     %s: the game does not allow it for this ride (no way in)' % what); continue
             if r != 'done': check('%s set by PC%d' % (what, pc), False, r[:200]); continue
             if 'CreateUndoOperationsHierarchy' in code:
                 for _ in range(8):
@@ -58,6 +59,6 @@ if int(u.split()[0]) > 0 if u.split()[0].isdigit() else False:
             if what in ('tests started', 'ride closed'):   # (a ride without an entrance is not tested: the game itself then leaves it closed)
                 time.sleep(3); x, y = both(STATE); print('     %s: %s' % (what, x[:90])); check('%s by PC%d: the same in both games' % (what, pc), x == y, '%s | %s' % (x[:260], y[:260])); u = x; continue
             u = same('%s set by PC%d: the same in both games' % (what, pc), u)
-check('the settings did not send the zoo again', val(2, 'MPZ.Link.nSyncs') == s1, (s1, val(2, 'MPZ.Link.nSyncs')))
+check('the ride and its settings did not send the zoo again', val(2, 'MPZ.Link.nSyncs') == s0, (s0, val(2, 'MPZ.Link.nSyncs')))
 s = both("MPZ.Coop.tStats.nError..' '..MPZ.Coop.tStats.nRefused"); check('no error, nothing refused, the games hold', s == ('0 0', '0 0') and alive(1) and alive(2), s)
 sys.exit(0 if summary(time.time()) else 1)

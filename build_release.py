@@ -11,7 +11,7 @@ import os, re, shutil, subprocess, sys, zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 J = lambda *a: os.path.join(ROOT, *a)
 # the Lua files the game loads at run time (the other files of mod_test/dev are test and probe scripts)
-LUA = ['boot', 'link', 'session', 'coop', 'partset', 'anim', 'speed', 'simsync', 'staffsync', 'ratingsync', 'animalsync', 'setsync', 'zonesync', 'toursync', 'gamesync', 'healthsync', 'fencesync', 'skysync', 'guestsync', 'driftsync', 'careersync', 'menu', 'lobby', 'report', 'ui', 'version']
+LUA = ['boot', 'link', 'session', 'coop', 'partset', 'trackmsg', 'anim', 'speed', 'simsync', 'staffsync', 'ratingsync', 'animalsync', 'setsync', 'zonesync', 'toursync', 'gamesync', 'healthsync', 'fencesync', 'skysync', 'guestsync', 'driftsync', 'careersync', 'menu', 'lobby', 'report', 'ui', 'version']
 def run(cmd, **kw):
     print('>', cmd if isinstance(cmd, str) else ' '.join(cmd)); r = subprocess.run(cmd, **kw)
     if r.returncode: sys.exit('FAILED: %s' % (cmd,))
