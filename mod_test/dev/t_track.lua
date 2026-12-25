@@ -79,6 +79,8 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     end
     done(api.undo.CommitPreview(pt))
     api.undo.Checkpoint({ sMode = "TrackEditMode" })
+    -- (undone at once: what the change looked like must not be said to the others any more)
+    if T.nUndo then for _ = 1, T.nUndo do Y() end while api.undo.IsBusy() do Y() end done(api.undo.Undo()) end
     S("DONE " .. T.s)
   end)
   while true do

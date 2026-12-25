@@ -157,7 +157,23 @@ local function stations()
   return r
 end
 local function stationKey(e) for _, x in pairs(stations()) do if x == e then return posKey(e) end end end
-local function stationAt(s) for _, e in pairs(stations()) do if posKey(e) == s then return e end end end
+-- (two games may round the same place differently in the last figure: the nearest one within 2 cm is taken when none is just there)
+local function near(s, t, fnKey)
+  local x, y, z = tostring(s):match("^([^,]+),([^,]+),([^,]+)$")
+  x, y, z = tonumber(x), tonumber(y), tonumber(z)
+  local nBest, eBest = 0.0211, nil
+  for _, e in pairs(t or {}) do
+    local k = fnKey(e)
+    if k == s then return e end
+    if k and x and y and z then
+      local a, b, c = k:match("^([^,]+),([^,]+),([^,]+)$")
+      local d = math.max(math.abs(tonumber(a) - x), math.abs(tonumber(b) - y), math.abs(tonumber(c) - z))
+      if d < nBest then nBest, eBest = d, e end
+    end
+  end
+  return eBest
+end
+local function stationAt(s) return near(s, stations(), posKey) end
 -- a ride: named by its stations, the first in order. (A ride of its own has no place in the lists)
 local function rideKey(n)
   local r = {}
@@ -165,7 +181,7 @@ local function rideKey(n)
   table.sort(r)
   return r[1]
 end
-local function rideAt(s) for _, n in pairs(W.rides:GetAllRides() or {}) do if rideKey(n) == s then return n end end end
+local function rideAt(s) return near(s, W.rides:GetAllRides(), rideKey) end
 M.RideKey, M.RideAt = rideKey, rideAt
 M.StationKey, M.StationAt = stationKey, stationAt
 M.Stations = function() local r = {} for _, e in pairs(stations()) do r[#r + 1] = tostring(posKey(e)) end table.sort(r) return #r .. ":" .. table.concat(r, " ") end

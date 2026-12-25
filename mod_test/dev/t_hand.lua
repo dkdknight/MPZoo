@@ -22,6 +22,16 @@ MPZ.hHand = api.task.Spawn(function()
       vol:SetVCOutlineType(x[2]:lower()) vol:SetVCOutlineSurfaceType(x[3]:lower())
       if T.vCol then for sTag in pairs(vol:BuildFlexiColours_SurfaceAndCover(vol:GetVCOutlineType(), vol:GetVCOutlineStyle()) or {}) do vol:SetVCSemanticColour(sTag, Vector3:new(T.vCol[1], T.vCol[2], T.vCol[3])) end end
     end
+    if T.nRail then   -- (a railing picked in the browser: PathEditUIMode._SetRailingType)
+      local D = api.database
+      local q = D.GetPreparedStatementInstance("Paths", "GetEdgeUIDataForRenderCategory")
+      D.BindParameter(q, 1, "Standard") D.BindComplete(q) D.Step(q)
+      local t = {}
+      for _, l in ipairs(D.GetAllResults(q) or {}) do if l[5] ~= nil then t[#t + 1] = vol:GetEdgeBaseExternalRenderEdge(l[2]):lower() end end
+      M("railing " .. tostring(t[(T.nRail - 1) % math.max(1, #t) + 1]) .. " of " .. #t)
+      vol:SetVCRailingType(t[(T.nRail - 1) % #t + 1])
+      if T.bOnly then S("DONE railing") return end
+    end
     for k, v in pairs(T.tVC or {}) do vol["SetVC" .. k](vol, v) end
     while api.undo.IsPreviewingChangeList() or api.undo.IsBusy() do coroutine.yield() end
     local nType = vol["ControlHandlesType_" .. T.sType]

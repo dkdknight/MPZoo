@@ -476,7 +476,8 @@ function M.Gate(a, x)
     if bFound then W.editors:UpdatePreviewTransform(tok, ride:ToLocal(join:GetTransform())) end
     clh:EndVolumeModificationsBlock()
   end
-  if not MPZ.bGateOld then put() end   -- (bGateOld: tests, to compare)
+  -- (bGateOld: tests, to compare. Asked again for a few frames: a platform that was just changed may not be ready)
+  if not MPZ.bGateOld then for i = 1, 10 do put() if bFound then break end coroutine.yield() end end
   local ok = x.commit(clh, Vector3:new(px, py, pz), function()
     for _ = 1, 8 do if MPZ.bGateOld then put() end coroutine.yield() end
     if bFound then clh:BeginVolumeModificationsBlock() clh:SetPerformTerrainModificationsModifyVolumes(true) clh:EndVolumeModificationsBlock() end

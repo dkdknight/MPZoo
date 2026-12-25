@@ -78,10 +78,11 @@ if __name__ == '__main__':
            ('a stretch erased with the brush', "sType='DeletePaths',tPts={{%s,2.2,%s},{%s,2.2,%s}},nRadius=1,nHeight=3" % (x + 9, z, x + 10, z), BOX, 1.0),
            ('a corner rounded with the brush', "sType='RoundingPresets',tPts={{%s,2.2,%s}},nRadius=1.2,nHeight=3,tVC={RoundingRadius=1.5}" % (xlo + 0.2, zlo + 0.2), (xlo - 1, zlo - 1, xlo + 3, zlo + 3), 0.2),
            ('a corner rounded by hand', "sType='Rounding',x=%s,y=6,z=%s,mx=1.2,mz=-1.2" % (xlo + 0.3, zhi - 0.3), (xlo - 1, zhi - 3, xlo + 3, zhi + 1), 0.2),
-           ('a stretch painted', "sType='Paint',nPaint=3,vCol={0.8,0.1,0.2},tPts={{%s,2.2,%s},{%s,2.2,%s}},nRadius=1,nHeight=3" % (x - 9, z, x - 8, z), BOX, 1.0),
+           ('a stretch painted', "sType='Paint',nPaint=3,nRail=2,vCol={0.8,0.1,0.2},tPts={{%s,2.2,%s},{%s,2.2,%s}},nRadius=1,nHeight=3" % (x - 9, z, x - 8, z), BOX, 1.0),
            ('painted again otherwise', "sType='Paint',nPaint=6,tPts={{%s,2.2,%s}},nRadius=1,nHeight=3" % (x - 8, z), BOX, 1.0))
     for i, (name, t, box, step) in enumerate(OPS):
         bR = "'Rounding" in t; at = (xlo + 1.07, z + 0.13); c0 = corners(pc, *at) if bR else ''
+        if 'nPaint=6' in t: check('the other player picks a railing', hand(other, "sType='Paint',nRail=3,bOnly=true").startswith('DONE'))   # (it must be given back)
         before = grid(pc, box, step); mine = style(other) if 'Paint' in t else None
         r = hand(pc, t); print('     PC%d: %s' % (pc, r), flush=True)
         if not check('%s by PC%d as the tool does' % (name, pc), r.startswith('DONE'), r[:100]): continue

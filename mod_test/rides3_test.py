@@ -81,6 +81,7 @@ for pc in (1, 2):
     r = do(pc, "s='add'"); check('%s adds a piece' % who, r.startswith('DONE'), r[:160]); u = same('... the same track', u); one = u
     undo(pc, 'Undo'); u = same('... undone', u); check('... as before it', u == st, u[:120])
     undo(pc, 'Redo'); u = same('... done again', u); check('... as after it', u == one, u[:120])
+    r = do(pc, "s='add',nUndo=2"); check('%s adds a piece and takes it back at once' % who, r.startswith('DONE'), r[:160]); time.sleep(4); r = both(PRINT); check('... as before it in both games', r[0] == r[1] == one, r)
     r = do(pc, "s='move',x=6,z=-5"); check('%s moves the ride' % who, r.startswith('DONE'), r[:160]); u = same('... the same place', u)
     r = do(pc, "s='remove'"); check('%s removes the ride' % who, r.startswith('DONE'), r[:160]); u = same('... removed in both games', u); check('... nothing left of it', u == none, u[:120])
     # the track editor of the game, open on the ride
