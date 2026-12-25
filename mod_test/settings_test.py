@@ -46,6 +46,8 @@ W.rides = { GetAllRides = function() if nOff > 500 then return { R2, R1 } end re
   GetStationsForRide = function(_, e) known(e) if e == R1 then return { nOff + 30 } end if nOff > 500 then return { nOff + 32, nOff + 31 } end return { nOff + 31, nOff + 32 } end,
   OpenRide = function(_, e) RIDES[known(e)] = "open" end, CloseRide = function(_, e) RIDES[known(e)] = "closed" end, TestRide = function(_, e) RIDES[known(e)] = "testing" end,
   SetTicketPrice = function(_, e, n) FARES[known(e)] = n end }
+W.attractions = { OpenAttraction = function(_, e) SOPEN = assert(ST[e], "not a station") end, CloseAttraction = function(_, e) SOPEN = -assert(ST[e], "not a station") end }
+function station(n) for e, x in pairs(ST) do if x == n then return e end end end
 api.track = { GetTrackHolder = function(e) return { e = known(e) } end, GetTrackEntity = function(h) return h.e end, SetRideName = function(h, s) RNAME[known(h.e)] = s end }
 W.track = { SetRideName = function(_, h, s) RNAME[known(h.e)] = s end }
 function ride(n) local e = n == 1 and R1 or R2 return RIDES[e] .. " " .. tostring(FARES[e]) .. " " .. tostring(RNAME[e]) end
@@ -128,5 +130,10 @@ for _ in range(3):
     for q in (H, G): q.globals().frame(0.5)
     pump()
 check('the other ride opened and named by the guest, in the list of the rides', H.eval('ride(1)') == G.eval('ride(1)') == 'open nil Bateaux', (H.eval('ride(1)'), G.eval('ride(1)')))
+H.execute('W.attractions:CloseAttraction(station(3))')
+for _ in range(3):
+    for q in (H, G): q.globals().frame(0.5)
+    pump()
+check('one station of a ride closed: the same one in the other game', G.eval('SOPEN') == H.eval('SOPEN') == -3, G.eval('SOPEN'))
 check('a ride that is not there: refused, the game holds', G.eval('recv("SET|rides|OpenRide|7.00,0.00,5.00|")').startswith('REFUSED') and G.eval('recv("SET|track|SetRideName|nil|sx")').startswith('REFUSED'))
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

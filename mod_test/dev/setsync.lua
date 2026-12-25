@@ -113,6 +113,8 @@ local function rebuild()
     local ok, t = pcall(function() return o[l[2]](o) end)
     if ok and type(t) == "table" then for _, e in pairs(t) do add(e) end end
   end
+  -- the stations of the rides (opened and closed one by one: attractions:OpenAttraction)
+  pcall(function() for _, n in pairs(W.rides:GetAllRides() or {}) do for _, e in pairs(W.rides:GetStationsForRide(n) or {}) do add(e) end end end)
   -- children the lists do not give. Each function is only ever called on the kind of object the game calls it on:
   -- a wrong kind crashed both games (21/12/2026).
   local okS, tShops = pcall(function() return W.facilities:GetAllShopEntityIDs() end)

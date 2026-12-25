@@ -40,6 +40,11 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     K.AddAndMoveTrack(clh, comp, cTrack)
     local function put() comp:SetTransform(TransformQ.FromOrPos(Quaternion.Identity, vPos), {}) clh:SetCashPos(vPos) end
     put()
+    -- (the bottom of the station on the ground, as the tool does)
+    local nOff = comp:GetPosition():GetY() - comp:GetControlPoint(Vector3:new(0, -1, 0)):GetY()
+    vPos = Vector3:new(T.x, vPos:GetY() + nOff, T.z)
+    put()
+    MPZ.log("RIDE bottom " .. string.format("%.2f", nOff))
     local b, sWhy = make(clh, put)
     if not b then S("REFUSED station " .. sWhy) return end
     MPZ.cRideTrack = cTrack

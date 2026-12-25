@@ -50,6 +50,13 @@ if int(u.split()[0]) > 0 if u.split()[0].isdigit() else False:
                            ('tests started', "R:TestRide(n)"), ('ride closed', "R:CloseRide(n)")):
             r = lua(pc, W + FIRST + code + " return 'done'", 4)[0]
             if r != 'done': check('%s set by PC%d' % (what, pc), False, r[:200]); continue
+            if 'CreateUndoOperationsHierarchy' in code:
+                for _ in range(8):
+                    time.sleep(1); r = val(pc, 'tostring(MPZ.sTr)')
+                    if r != 'running': break
+                if r != 'DONE': check('%s changed by PC%d in its window' % (what, pc), False, r); continue
+            if what in ('tests started', 'ride closed'):   # (a ride without an entrance is not tested: the game itself then leaves it closed)
+                time.sleep(3); x, y = both(STATE); print('     %s: %s' % (what, x[:90])); check('%s by PC%d: the same in both games' % (what, pc), x == y, '%s | %s' % (x[:260], y[:260])); u = x; continue
             u = same('%s set by PC%d: the same in both games' % (what, pc), u)
 check('the settings did not send the zoo again', val(2, 'MPZ.Link.nSyncs') == s1, (s1, val(2, 'MPZ.Link.nSyncs')))
 s = both("MPZ.Coop.tStats.nError..' '..MPZ.Coop.tStats.nRefused"); check('no error, nothing refused, the games hold', s == ('0 0', '0 0') and alive(1) and alive(2), s)
