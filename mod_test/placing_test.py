@@ -23,6 +23,12 @@ for r in range(int(sys.argv[1]) if len(sys.argv) > 1 else 3):
     t = time.time()
     while time.time() - t < 420 and syncs(1) <= s1: time.sleep(4)   # the guest's zoo becomes the shared one
     time.sleep(45); x = int(val(1, INHAB)); check('tour %d : ils arrivent chez l\'hote' % (r + 1), syncs(1) > s1 and x >= n2, (n2, x))
-    check('tour %d : meme nombre d\'animaux des deux cotes' % (r + 1), val(1, INHAB) == val(2, INHAB), (val(1, INHAB), val(2, INHAB)))
+    # (all the animals of the zoo: one of this zoo walks out of its habitat now and then, and was missing in one game only, 25/12/2026)
+    ALL = "(function() local n=0 for _ in pairs(api.world.GetWorldAPIs().animalsDataHelpers:GetAllAnimalEntities() or {}) do n=n+1 end return tostring(n) end)()"
+    for _ in range(8):
+        a, b = val(1, ALL), val(2, ALL)
+        if a == b: break
+        time.sleep(4)
+    check('tour %d : meme nombre d\'animaux des deux cotes' % (r + 1), a == b and a.isdigit(), (a, b, val(1, INHAB), val(2, INHAB)))
     if not (check('tour %d : l\'hote tient' % (r + 1), alive(1)) and check('tour %d : le PC 2 tient' % (r + 1), alive(2))): break
 print('%d / %d reussis' % (sum(1 for x in RES if x[1]), len(RES)))

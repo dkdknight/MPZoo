@@ -1167,23 +1167,42 @@ end
 -- The group of a part. The game keeps walls, floors and buildings (all that stands on a grid) in a group, a part of its own with no place
 -- (Scenery/SubModePlacement, _EnsureGroupForGridObject), and does not save those that are in none: a building placed by another
 -- player was there until the zoo was saved, and gone once it was loaded (one PC, 25/12/2026). So what was placed or moved says its group,
--- in the last field with what the ground does: "T<n>G<a name for it in this message>:<another part of that group>". A group has another number in
--- each game and nothing to find it by: it is found by that other part. Without one, the group is new.
+-- in the last field with what the ground does: "T<n>G<a name for it in this message>:<other parts of that group, three at most>". A group has
+-- another number in each game and nothing to find it by: it is found by one of those parts. "T<n>G<name>N": the group was just made here
+-- (a new building, or one taken apart), the others make one too. An id between \5 and \6 is 0 for a peer that does not know it.
 HD.SG = api.world.GetWorldAPIs().scenery_group
-HD.newIds = function(rec) local t = {} for _, p in ipairs(rec.tObjs) do if p.sKind == "PLACE" then t[p.obj:GetPlacementPartID()] = true end end return t end
+HD.newIds = function(rec)   -- the parts of this message: new ones (true), moved ones (false); and what was read of the groups
+  local t = { tMemo = {} }
+  for _, p in ipairs(rec.tObjs) do t[p.obj:GetPlacementPartID()] = p.sKind == "PLACE" end
+  return t
+end
 HD.lastField = function(nT, id, tNew)
   local s = nT ~= nil and tostring(nT) or ""
-  local ok, g = pcall(function()
+  local ok, sG = pcall(function()
     local g = HD.SG:TryGetBuildingGroupForPart(id)
     if not g then return "" end
-    for _, m in ipairs(HD.SG:GetGroupMembers(g) or {}) do
-      if m ~= id and not tNew[m] and PL:GetPartResourceName(m) and (known(m) or HD.sentNow(m)) then return "G" .. g .. ":\3" .. m .. "\4" end
+    if not PL:HasCommittedData(g) then return "G" .. g .. "N" end
+    local x = tNew.tMemo[g]
+    if not x then   -- (read once for the whole message: a building can have hundreds of parts)
+      x = { tStay = {}, tMoved = {} } tNew.tMemo[g] = x
+      for _, m in ipairs(HD.SG:GetGroupMembers(g) or {}) do
+        if #x.tStay >= 3 then break end
+        if tNew[m] ~= true and PL:GetPartResourceName(m) and (known(m) or HD.sentNow(m)) then
+          local l = tNew[m] == nil and x.tStay or x.tMoved   -- (a part moved by this same message may be changing group itself: only if there is no other)
+          if #l < 4 then l[#l + 1] = m end
+        end
+      end
     end
-    return "G" .. g
+    local r = {}
+    for _, l in ipairs({ x.tStay, x.tMoved }) do
+      for _, m in ipairs(l) do if m ~= id and #r < 3 then r[#r + 1] = "\5" .. m .. "\6" end end
+      if #r > 0 then break end
+    end
+    return "G" .. g .. (#r > 0 and ":" .. table.concat(r, ",") or "")
   end)
-  if not ok then L("group of part " .. tostring(id) .. ": " .. tostring(g)) g = "" end
-  if s == "" and g == "" then return "" end
-  return "|T" .. s .. g
+  if not ok then L("group of part " .. tostring(id) .. ": " .. tostring(sG)) sG = "" end
+  if s == "" and sG == "" then return "" end
+  return "|T" .. s .. sG
 end
 local tBpMineOf, tBpTheirsOf = {}, {}   -- per peer: new parts of each blueprint placed here / reported by that peer, oldest first
 local function bpq(t, k) k = k or 1 t[k] = t[k] or {} return t[k] end
@@ -1219,7 +1238,7 @@ local function trySend(k, s)   -- true: gone (or lost for good), false: it has t
   local function num(id, sNone) local t = theirId(k, id) if t then return tostring(t) end if tP[tonumber(id)] or bBp then bWait = true else bMissing = sNone == nil or bMissing end return sNone or "?" end
   -- \1id\2: without it the message means nothing. \3id\4: only that setting, or that item of a list, is dropped
   local bList, nNone = s:sub(1, 6) == "PARTS|", 0
-  local sK = s:gsub("\3(%d+)\4", function(id) local r = num(id, "0") if r == "0" then nNone = nNone + 1 end return r end):gsub("\1(%d+)\2", function(id) return num(id) end)
+  local sK = s:gsub("\5(%d+)\6", function(id) return num(id, "0") end):gsub("\3(%d+)\4", function(id) local r = num(id, "0") if r == "0" then nNone = nNone + 1 end return r end):gsub("\1(%d+)\2", function(id) return num(id) end)
   if bWait then return false end
   if bMissing or bList and nNone > 0 then
     tStats.nLost = (tStats.nLost or 0) + 1
@@ -1227,10 +1246,11 @@ local function trySend(k, s)   -- true: gone (or lost for good), false: it has t
   end
   if bMissing then L("NOT SENT to peer " .. k .. " (it does not know a part of it): " .. sK:sub(1, 80)) return true end
   local n = s:match("^PLACE|(%d+)|")
-  if n or bList then
+  local bChunks = s:sub(1, 7) == "CHUNKS|"   -- (pieces of path with the parts of the same selection: answered as PARTS)
+  if n or bList or bChunks then
     tP = tPend[k] or {} tPend[k] = tP
     if n then tP[tonumber(n)] = api.time.GetTotalTimeUnscaled() end
-    if bList then for id in s:gmatch("PLACE\29(%d+)\29") do tP[tonumber(id)] = api.time.GetTotalTimeUnscaled() end end
+    if bList or bChunks then for id in s:gmatch("PLACE\29(%d+)\29") do tP[tonumber(id)] = api.time.GetTotalTimeUnscaled() end end
   end
   L("send to " .. k .. " " .. sK:sub(1, 400) .. " -> " .. tostring(N.send_to(k, sK)))
   return true
@@ -2123,6 +2143,10 @@ end
 -- a group of this game, taken into a change (SceneryEditHelper, Yielding_EditExistingPart_Group and Yielding_CreateNewPart_Group)
 HD.groupEdit = function(clh, g)
   if g and clh:IsEditingPlacementPart(g) then return clh:GetOngoingPartEdit_Group(g) end
+  if g then   -- (a tool of this player may be holding a part of that very group: put aside before the group is read)
+    acquire()
+    wait(function() return not api.undo.IsBusy() and not api.undo.IsPreviewingChangeList() end)
+  end
   local tok = api.entity.CreateRequestCompletionToken()
   local c = g and clh:EditExistingPart(g, nil, tok) or not g and clh:CreateNewPart("PartDataBuildingGroup", tok)
   wait(function() return api.entity.HaveRequestsCompleted(tok) end)
@@ -2130,17 +2154,23 @@ HD.groupEdit = function(clh, g)
   if not g then o:SetNameFromType(HD.SG.GroupType_Scenery) end
   return o
 end
+-- the group of a part. Only one the game has for good: one that is still a preview is not to be edited (SceneryEditHelper asks the same)
+HD.groupOf = function(id)
+  local g = id and PL:GetPartResourceName(id) and HD.SG:TryGetBuildingGroupForPart(id) or nil
+  return g and PL:HasCommittedData(g) and g or nil
+end
 -- ... of a part that was placed or moved, as its sender said. tG: the groups of this message, by the name the sender gave them.
 HD.groupIn = function(clh, obj, a, tG)
-  local sG, m = tostring(a[#a]):match("^T%d*G(%d+):?(%d*)$")
+  local sG, sNew, sIds = tostring(a[#a]):match("^T%d*G(%d+)(N?):?([%d,]*)$")
   if not sG then return end
-  m = math.tointeger(tonumber(m))
-  local id = obj:GetPlacementPartID()
-  local mine, there = HD.SG:TryGetBuildingGroupForPart(id), m and m > 0 and PL:GetPartResourceName(m) and HD.SG:TryGetBuildingGroupForPart(m) or nil
-  if mine and not PL:HasCommittedData(mine) then mine = nil end
-  if mine and (there == nil and not tG[sG] or there == mine) then tG[sG] = tG[sG] or { id = mine } return end   -- (it is in one: moved alone, or with the others)
-  local g = tG[sG]
-  if not g then g = { id = there } tG[sG] = g end
+  local mine, g = HD.groupOf(obj:GetPlacementPartID()), tG[sG]
+  if not g then
+    g = {} tG[sG] = g
+    if sNew == "" then
+      for m in sIds:gmatch("%d+") do g.id = HD.groupOf(math.tointeger(tonumber(m))) if g.id then break end end
+      g.id = g.id or mine   -- (moved alone, or no part named that this game has: it stays where it is)
+    end
+  end
   if g.id and g.id == mine then return end
   if not g.o then g.o = HD.groupEdit(clh, g.id) end
   if mine then HD.groupEdit(clh, mine) end   -- (the game's tools take the old group into the change as well: _EnsureEditingCurrentParents)
@@ -2149,8 +2179,8 @@ end
 -- parts about to be destroyed leave their groups; a group nobody is in any more goes with them
 HD.groupOut = function(clh, tId, tObj)
   for i, id in ipairs(tId) do
-    local g = HD.SG:TryGetBuildingGroupForPart(id)
-    if g and tObj[i] then HD.groupEdit(clh, g):RemoveMember(tObj[i]) end
+    local g = tObj[i] and HD.groupOf(id)
+    if g then HD.groupEdit(clh, g):RemoveMember(tObj[i]) end
   end
 end
 HD.groupsEnd = function(clh)
@@ -2279,8 +2309,8 @@ H.DELETE = function(a)
   local vPos = obb and obb:Pos() or nil
   local okG, sG = pcall(HD.groupOut, clh, ids, e)
   if not okG then L("groups of what is demolished: " .. tostring(sG)) end
+  if okG then HD.groupsEnd(clh) end   -- (the groups before the parts, as the game does)
   comp:Destroy()
-  if okG then HD.groupsEnd(clh) end
   return (commit(clh, vPos) and "OK" or "REFUSED") .. "|DELETE|" .. a[2]
 end
 -- BLUEPRINT|file|px|...|scale  (game-provided blueprint files only)
@@ -3544,7 +3574,11 @@ local function forward(a, res, nFromK)
     for _, x in ipairs(a.tBefore or {}) do out(table.concat(x, "|"), nFromK) end
   end
   -- (the part that names a group: this game's number, marked again for each guest)
-  local function group(s) return s and (s:gsub("^(T%d*G%d+:)(%d+)$", "%1\3%2\4")) end
+  local function group(s)
+    local sHead, sIds = tostring(s):match("^(T%d*G%d+:)([%d,]+)$")
+    if not sHead then return s end
+    return sHead .. (sIds:gsub("%d+", "\5%0\6"))
+  end
   if c == "PLACE" or c == "MOVE" then local b = {} for i = 1, #a do b[i] = a[i] end b[#b] = group(b[#b]) a = b end
   local sRest = function(i) return table.concat(a, "|", i) end
   -- the rest of a PLACE or MOVE: the part ids its settings name (field n) are this game's, marked again for each guest

@@ -33,12 +33,21 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
         MPZ.nLanPart = obj:GetPlacementPartID()
         if obj:IsGridObject() then   -- (as SubModePlacement._EnsureGroupForGridObject: the game does not save it otherwise)
           local tokG = api.entity.CreateRequestCompletionToken()
-          local cG = clh:CreateNewPart("PartDataBuildingGroup", tokG)
+          local nWith = t.nWith and w.scenery_group:TryGetBuildingGroupForPart(t.nWith)   -- (nWith: a part whose building this one goes on with)
+          local cG = nWith and clh:EditExistingPart(nWith, nil, tokG) or clh:CreateNewPart("PartDataBuildingGroup", tokG)
           while not api.entity.HaveRequestsCompleted(tokG) do Y() end
           local oG = clh:StartEditingPart_Group(cG)
-          oG:SetNameFromType(w.scenery_group.GroupType_Scenery)
+          if not nWith then oG:SetNameFromType(w.scenery_group.GroupType_Scenery) end
           oG:AddMember(obj)
         end
+      elseif t.bSplit then   -- (MultiSelectMode, "split": the part leaves its building for one of its own)
+        local nG, tokG = w.scenery_group:TryGetBuildingGroupForPart(MPZ.nLanPart), api.entity.CreateRequestCompletionToken()
+        local cO, cG = clh:EditExistingPart(nG, nil, tokG), clh:CreateNewPart("PartDataBuildingGroup", tokG)
+        while not api.entity.HaveRequestsCompleted(tokG) do Y() end
+        clh:StartEditingPart_Group(cO)
+        local oG = clh:StartEditingPart_Group(cG)
+        oG:SetNameFromType(w.scenery_group.GroupType_Scenery)
+        oG:AddMember(obj)
       end
     end
     if vPos then clh:SetCashPos(vPos) end
