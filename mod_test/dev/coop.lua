@@ -451,6 +451,24 @@ do
     return math.abs(ff - 1) < 0.002 and math.abs(uu - 1) < 0.002 and math.abs(fu) < 0.002 and (n(9) == 1 or bScaled and n(9) > 0.01 and n(9) < 100) and true or false
   end
 end
+-- How many trains a ride has, and how fast they go: a change of its window, that the player can undo. Told as it is asked.
+HD.trainFn, HD.trainPrev = { N = "SetNumTrains", S = "SetPoweredTrainsSpeed" }, {}
+for sK, k in pairs(HD.trainFn) do
+  local o = api.world.GetWorldAPIs().track
+  local okF, prev = pcall(function() return o[k] end)
+  if okF and type(prev) == "function" then
+    HD.trainPrev[sK] = prev
+    local okS = pcall(rawset, o, k, function(self, h, holder, v, ...)
+      local rec = h ~= nil and tHier[h]
+      if rec and not bRemote then
+        local okE, sKey = pcall(function() return MPZ.SetSync.RideKey(api.track.GetTrackEntity(holder)) end)
+        if okE and sKey and type(v) == "number" then rec.tTrains = rec.tTrains or {} rec.tTrains[sK] = sKey .. "|" .. string.format("%.9g", v) end
+      end
+      return prev(self, h, holder, v, ...)
+    end)
+    if okS then HD.tTrainHook = HD.tTrainHook or {} HD.tTrainHook[#HD.tTrainHook + 1] = { o, k, prev } end
+  end
+end
 -- A ride moved with a selection (flatrides:MoveFlatRide, api.track.MoveTrack): nothing describes it yet. The commit says so,
 -- and the whole zoo goes: before, the rest of the selection was sent and the ride stayed where it was in the other games.
 HD.tRide = {}
@@ -1392,6 +1410,11 @@ rawset(undo, "CommitPreview", function(pt, ...)
         out(tLake[pt]) return
       end
       if not rec then L(tPost[pt] and "commit of what the game adds after a placement (the other games make their own)" or "commit of unknown change list") return end
+      if rec.tTrains and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps == 0 and not fnAfterCommit then   -- (one change here, one there)
+        local t = {}
+        for _, sK in ipairs({ "N", "S" }) do if rec.tTrains[sK] then t[#t + 1] = sK .. "|" .. rec.tTrains[sK] end end
+        if #t == 1 then out("TRAINS|" .. t[1]) return end
+      end
       -- (a brush that shapes and paints in one edit: the others make one edit of it too, "+" says that more follows)
       -- (nothing of an edit the others cannot make as it was made: the whole zoo goes instead, see sWhy below)
       -- (bTerOpen: a brush stroke whose step for undo is not marked yet would make one step with the cut here, two in the
@@ -2941,6 +2964,20 @@ MPZ.Coop.Local = function(sMsg)
 end
 -- never start an undo/redo while the undo system is busy: doing so crashed the game (20/12/2026)
 local function idle() return not api.undo.IsBusy() and not api.undo.IsPreviewingChangeList() end
+-- TRAINS|N or S|ride|how many, or how fast
+H.TRAINS = function(a)
+  local sK, v = tostring(a[2]), tonumber(a[4])
+  local prev, e = HD.trainPrev[sK], MPZ.SetSync and MPZ.SetSync.RideAt(tostring(a[3]))
+  if not prev or not v or v ~= v or math.abs(v) > 1000 or not e then return "REFUSED|TRAINS|" .. (e and "value" or "no such ride") end
+  local tr, holder = api.world.GetWorldAPIs().track, api.track.GetTrackHolder(e)
+  if not holder then return "REFUSED|TRAINS|no track" end
+  local nMin, nMax
+  if sK == "N" then v = math.floor(v) nMin, nMax = tr:GetMinMaxTrains(holder) else local _ _, nMin, nMax = tr:GetPoweredTrainsSpeed_Current_Min_Max(holder) end
+  if not nMin or not nMax or v < nMin - 0.001 or v > nMax + 0.001 then return "REFUSED|TRAINS|out of range" end
+  local clh = newHier()
+  prev(tr, clh, holder, v)
+  return (commit(clh) and "OK" or "REFUSED") .. "|TRAINS|" .. sK
+end
 H.UNDO = function() acquire() wait(idle) strokeEnd() if not api.undo.CanUndo() then return "REFUSED|UNDO" end local t = prevUndo() if t == nil then return "REFUSED|UNDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|UNDO" end
 H.REDO = function() acquire() wait(idle) strokeEnd() if not api.undo.CanRedo() then return "REFUSED|REDO" end local t = prevRedo() if t == nil then return "REFUSED|REDO" end wait(function() return api.undo.IsOperationComplete(t) end) return "OK|REDO" end
 H.PING = function(a) return "PONG|" .. tostring(a[2]) end
@@ -2968,7 +3005,7 @@ MPZ.tTasks = MPZ.tTasks or {}
 -- Host with several guests: an action a guest made, once applied here, goes on to the other guests as if the host had made
 -- it (with each one's ids). The actions that carry part ids are rewritten; the others carry none and go as they are.
 local tForward = { REPAIR = true, PLACE = true, MOVE = true, DELETE = true, BLUEPRINT = true, PATH = true, DELCHUNK = true, DELVOL = true, OUTLINE = true,
-  TERRAIN = true, CKPT = true, STAMP = true, LAKE = true, HANDLES = true, HPRINT = true, CHUNKS = true, LAKEOP = true, LPRINT = true, BARRIER = true, UNDO = true, REDO = true, STAFF = true, ANIMAL = true, ZONE = true, SET = true, SPEED = true, PARTS = true, MARKET = true, OPTIONS = true, DIFFICULTY = true }
+  TERRAIN = true, CKPT = true, STAMP = true, LAKE = true, HANDLES = true, HPRINT = true, CHUNKS = true, LAKEOP = true, LPRINT = true, BARRIER = true, TRAINS = true, UNDO = true, REDO = true, STAFF = true, ANIMAL = true, ZONE = true, SET = true, SPEED = true, PARTS = true, MARKET = true, OPTIONS = true, DIFFICULTY = true }
 local function forward(a, res, nFromK)
   if not (bLink and MPZ.Link.sRole == "host") then return end
   local tOthers = {}
@@ -3097,6 +3134,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
             end
             if a[1] == "REFUSED" and (a[2] == "UNDO" or a[2] == "REDO") then uncovered("an undo the other game could not do") end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TERRAIN" or a[2] == "LAKE" or a[2] == "STAMP") then uncovered("ground or water the other game could not change: " .. s:sub(1, 80)) end
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "TRAINS" then uncovered("the trains of a ride the other game could not change: " .. s:sub(1, 80)) end
             if a[1] == "OK" and a[2] == "HPRINT" then tStats.nPathSame = (tStats.nPathSame or 0) + 1 end
             if a[1] == "OK" and a[2] == "LPRINT" then tStats.nLakeSame = (tStats.nLakeSame or 0) + 1 end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "LAKEOP" or a[2] == "LPRINT") then uncovered("a lake the other game did not cut or join the same way: " .. s:sub(1, 80)) end
@@ -3195,6 +3233,7 @@ MPZ.Coop.Uninstall = function()
   if prevStampShape then rawset(api.world.GetWorldAPIs().scenery_terrain, "SetTerrainStampShape", prevStampShape) end
   for k, f in pairs(tUndoPrev) do rawset(undo, k, f) end
   for _, x in ipairs(HD.tRide) do pcall(rawset, x[1], x[2], x[3]) end
+  for _, x in ipairs(HD.tTrainHook or {}) do pcall(rawset, x[1], x[2], x[3]) end
   for k, f in pairs(HD.tLakePrev or {}) do pcall(rawset, gt, k, f) end
   MPZ.bCoop = nil
   -- (the tasks end at their next frame: what they would hold until then is let go now)

@@ -9,6 +9,7 @@
 --   "u" = an exhibit animal's entity: sent as a call of the same function ending in UsingUID, with its UID,
 --   "z" = a park zone (sent as its stable id, which the save keeps), "s" = a station of a ride (sent as its place),
 --   "t" = the edit token of a station (sent as the place of the station it was asked for),
+--   "r" = a ride, "h" = the track of a ride (sent as the place of its first station),
 --   "l" = number of a running loan (each game has its own; sent as the name of the loan's offer, one loan per offer).
 -- The other arguments are sent as they are (numbers, booleans, strings, flat tables of those).
 -- A function that the game itself calls in a loop would flood the link: it is switched off after 600 calls in 5 s.
@@ -42,8 +43,9 @@ local tCalls = {
     SetOverpopulationExemption = "x", SetOverpopulationDescending = "e", SetSpeciesGenderStorageTag = "e", SetSpeciesGenderColourmorphExempt = "e" },
   habitatboundary = { SetRoofStatus = "e" },
   attractions = { OpenAttraction = "e", CloseAttraction = "e", SetAnimalTalkMonth = "e", CallJanitorToDomeEntrance = "e" },
-  rides = { OpenRide = "e", CloseRide = "e", TestRide = "e", SetTicketPrice = "e", SetStationLoadRules = "s" },
+  rides = { OpenRide = "r", CloseRide = "r", TestRide = "r", SetTicketPrice = "r", SetStationLoadRules = "s" },
   ridestation = { SetStationName = "t" },
+  track = { SetRideName = "h" },
   parkzone = { SetParkZoneName_PlayerOverride = "z" },   -- icons, bounds, visibility: only in a screen of the game's makers (and a wrong icon crashes)
   staff = { RequestJob = "j", WithdrawalJob = "j", SetFlexiColourForStaffType = "-", ResetFlexiColourForStaffType = "-",
     SetApplyStaffTypeFlexiColoursToNewStaff = "-", ApplyFlexiColoursToStaffType = "-" },
@@ -154,6 +156,15 @@ local function stations()
 end
 local function stationKey(e) for _, x in pairs(stations()) do if x == e then return posKey(e) end end end
 local function stationAt(s) for _, e in pairs(stations()) do if posKey(e) == s then return e end end end
+-- a ride: named by its stations, the first in order. (A ride of its own has no place in the lists)
+local function rideKey(n)
+  local r = {}
+  for _, e in pairs(W.rides:GetStationsForRide(n) or {}) do r[#r + 1] = posKey(e) end
+  table.sort(r)
+  return r[1]
+end
+local function rideAt(s) for _, n in pairs(W.rides:GetAllRides() or {}) do if rideKey(n) == s then return n end end end
+M.RideKey, M.RideAt = rideKey, rideAt
 M.Stations = function() local r = {} for _, e in pairs(stations()) do r[#r + 1] = tostring(posKey(e)) end table.sort(r) return #r .. ":" .. table.concat(r, " ") end
 local fnToken, nTokenOf = W.ridestation and W.ridestation.GetRideStationEditToken, nil
 if type(fnToken) == "function" then rawset(W.ridestation, "GetRideStationEditToken", function(self, e, ...) nTokenOf = e return fnToken(self, e, ...) end) end
@@ -221,7 +232,7 @@ for sApi, t in pairs(tCalls) do
             if sKind ~= "-" then
               local x = (...)
               i0 = 2
-              if sKind == "a" then sTarget = A:EntityIDToAnimalGUID(x) elseif sKind == "l" then sTarget = loanName(x) elseif sKind == "u" then sTarget = W.exhibits:ExhibitAnimalEntityIDToUID(x) elseif sKind == "z" then sTarget = zoneKey(x) elseif sKind == "s" then sTarget = stationKey(x) elseif sKind == "t" then sTarget = nTokenOf and stationKey(nTokenOf) elseif sKind == "j" then sTarget = jobTarget(x, (select(2, ...))) else sTarget = toPeer(x) end
+              if sKind == "a" then sTarget = A:EntityIDToAnimalGUID(x) elseif sKind == "l" then sTarget = loanName(x) elseif sKind == "u" then sTarget = W.exhibits:ExhibitAnimalEntityIDToUID(x) elseif sKind == "z" then sTarget = zoneKey(x) elseif sKind == "s" then sTarget = stationKey(x) elseif sKind == "r" then sTarget = M.RideKey(x) elseif sKind == "h" then sTarget = M.RideKey(api.track.GetTrackEntity(x)) elseif sKind == "t" then sTarget = nTokenOf and stationKey(nTokenOf) elseif sKind == "j" then sTarget = jobTarget(x, (select(2, ...))) else sTarget = toPeer(x) end
               if sTarget == nil or sTarget == "" then M.nNotSent = M.nNotSent + 1 L("NOT SENT " .. sName .. ": no shared name for " .. tostring(x)) return nil end
             end
             if sFn == "SetExhibitInteriorSpecies" then n = 2 end   -- a third one is a token of this game
@@ -247,6 +258,18 @@ for sApi, t in pairs(tCalls) do
       end)
     end
   end
+end
+-- (the window of a ride names it with the function of api.track, which takes no self; the list of the rides with that of the zoo's)
+local fnRideName = api.track and api.track.SetRideName
+if type(fnRideName) == "function" and not rawequal(api.track, W.track) then
+  M.fnRideNameSeen = function(holder, sName, ...)
+    if not bApply and type(sName) == "string" then
+      local ok, k = pcall(function() return M.RideKey(api.track.GetTrackEntity(holder)) end)
+      if ok and k then sendSoon("SET|track|SetRideName|" .. k .. "|" .. enc(sName), "SetRideName") else L("NOT SENT: the name of a ride") end
+    end
+    return fnRideName(holder, sName, ...)
+  end
+  pcall(rawset, api.track, "SetRideName", M.fnRideNameSeen)
 end
 MPZ.Coop.H.SET = function(a)
   M.nRecv = M.nRecv + 1
@@ -281,6 +304,11 @@ MPZ.Coop.H.SET = function(a)
     local okJ, bHas = pcall(function() return W.staff:DoesJobTypeExistOnSubject(x, nJob) end)
     if okJ and (bHas and true or false) == (sFn == "RequestJob") then return "OK|SET|" .. sFn .. "|nothing to do" end
     n = 1 t[1] = x
+  elseif sKind == "r" or sKind == "h" then
+    local x = M.RideAt(tostring(sTarget))
+    if x and sKind == "h" then x = api.track.GetTrackHolder(x) end
+    if not x then return "REFUSED|SET|" .. sFn .. "|no ride at " .. tostring(sTarget) end
+    n = 1 t[1] = x
   elseif sKind == "z" or sKind == "s" or sKind == "t" then
     local x
     if sKind == "z" then x = zoneAt(sTarget) else x = stationAt(sTarget) end
@@ -310,7 +338,7 @@ MPZ.Coop.H.SET = function(a)
   if sKind == "c" then t[2] = animalByGuid(t[2]) if not t[2] then return "REFUSED|SET|" .. sFn .. "|unknown animal" end end
   if sKind == "x" then t[3] = W.exhibits:ExhibitAnimalUIDToEntityID(t[3]) if t[3] == nil then return "REFUSED|SET|" .. sFn .. "|no entity" end end
   if sKind == "u" then return "REFUSED|SET|" .. sFn .. "|not a message" end
-  if sFn == "SetStationName" or sFn == "SetParkZoneName_PlayerOverride" then
+  if sFn == "SetStationName" or sFn == "SetRideName" or sFn == "SetParkZoneName_PlayerOverride" then
     if type(t[2]) ~= "string" then return "REFUSED|SET|" .. sFn .. "|name" end
     n = 2 t[2] = t[2]:sub(1, 200)
   elseif sFn == "SetStationLoadRules" then
@@ -427,6 +455,7 @@ end
 M.Uninstall = function()
   M.UnhookToken()
   if M.fnName and api.ui2.SetEntityName == M.fnNameSeen then rawset(api.ui2, "SetEntityName", M.fnName) end
+  if M.fnRideNameSeen and api.track.SetRideName == M.fnRideNameSeen then rawset(api.track, "SetRideName", fnRideName) end
   MPZ.nSetGen = (MPZ.nSetGen or 0) + 1
   MPZ.Coop.H.LOANS = nil
   for sName, prev in pairs(M.tPrev) do local sApi, sFn = sName:match("([^:]+):(.+)") rawset(W[sApi], sFn, prev) end
