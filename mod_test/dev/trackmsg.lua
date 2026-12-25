@@ -395,7 +395,11 @@ function M.Move(a, x)
   local clh = x.newHier()
   local fnAgain, vPos = M.Put(clh, t, x)
   -- (put there again for a few frames once shown, as the tool does: a ride that turns was "obstructed" by itself otherwise)
-  local function shown() for _ = 1, 20 do if fnAgain then fnAgain() end coroutine.yield() end return true end
+  local function shown()
+    local nWay = MPZ.nMoveWay or 1
+    for i = 1, 20 do if fnAgain and (nWay == 1 or nWay == 3 and i == 2) then fnAgain() end coroutine.yield() end
+    return true
+  end
   return (x.commit(clh, vPos, shown) and "OK" or "REFUSED") .. "|RIDEMOVE"
 end
 -- RPRINT|ride|print: the same track here?
