@@ -7,7 +7,7 @@ from hand_test import grid, differ, same as same_path, syncs
 from mmove_test import run, mm
 import mmove_test
 X, Z = -300.0, -330.0
-PLANTS = mmove_test.POS.replace('<25', '<80') % (X, Z)
+PLANTS = mmove_test.POS.replace('<25', '<300') % (X, Z)
 RIDE = "(function() local r={} for _,n in pairs(api.world.GetWorldAPIs().rides:GetAllRides() or {}) do r[#r+1]=tostring(MPZ.SetSync.RideKey(n))..' '..MPZ.TrackMsg.Print(api.track.GetTrackHolder(n))..' '..MPZ.TrackMsg.Way(n) end table.sort(r) return #r..': '..table.concat(r,' ; ') end)()"
 def near(a, b):   # (the same ride to 2 cm: a movement written with nine figures does not give the last one back)
     import re
