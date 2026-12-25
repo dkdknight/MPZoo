@@ -167,6 +167,7 @@ local function rideKey(n)
 end
 local function rideAt(s) for _, n in pairs(W.rides:GetAllRides() or {}) do if rideKey(n) == s then return n end end end
 M.RideKey, M.RideAt = rideKey, rideAt
+M.StationKey, M.StationAt = stationKey, stationAt
 M.Stations = function() local r = {} for _, e in pairs(stations()) do r[#r + 1] = tostring(posKey(e)) end table.sort(r) return #r .. ":" .. table.concat(r, " ") end
 local fnToken, nTokenOf = W.ridestation and W.ridestation.GetRideStationEditToken, nil
 if type(fnToken) == "function" then rawset(W.ridestation, "GetRideStationEditToken", function(self, e, ...) nTokenOf = e return fnToken(self, e, ...) end) end

@@ -32,8 +32,8 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       local st = K.FindStation(track)
       if T.s == "del" then
         local whole = K.CreateSelectionOfWholeTrack(track)
-        local x for i = 1, whole:GetLength() do local y = whole:GetSection(i) if not K.IsStationElement(track, K.GetElementName(y)) then x = y if i >= (T.i or 1) then break end end end
-        local sel = K.CreateSelectionOfSingleSection(x)
+        local x for i = 1, whole:GetLength() do if not K.IsStationElement(track, K.GetElementName(whole:GetSection(i))) then x = i if i >= (T.i or 1) then break end end end
+        local sel = (whole:GetLength() == 1 and whole or K.NewSelection(whole, 1 - x, 1 - whole:GetLength()))
         K.RemoveSelection(clh, sel) nCash = c:MoneyDeltaToDestroySelection(sel)
       elseif T.s == "extend" then
         local new = K.CreateModifiedStation(st, K.GetStationJoinPointsForExtend(st, T.n or 4))

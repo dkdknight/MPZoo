@@ -29,11 +29,14 @@ api = { track = { PreviewAdd = 1, PreviewReplace = 2,
   GetTrackEntity = function(t) return t.e end, GetTrackHolder = function(e) for _, t in ipairs(TRACKS) do if t.e == e then return t end end end,
   IsStationElement = function(_, el) assert(ELS[el], "THE GAME STOPS") return el == "station" end, IsFlexibleElement = function(_, el) assert(ELS[el], "THE GAME STOPS") return el == "std" end,
   GetElementName = function(x) return known(x).el end, GetTrackParams = function(x) return known(x).params end,
-  CreateSelectionOfSingleSection = function(x) return selOf(known(x).track, { x }) end,
-  CreateSelectionOfWholeTrack = function(t) local r = {} for i, x in ipairs(t.list) do r[i] = x end return selOf(t, r) end,
+  CreateSelectionOfSingleSection = function(x) error("THE GAME STOPS: a piece is not an object of the world") end,
+  CreateSelectionOfWholeTrack = function(t) local r = {} for i = #t.list, 1, -1 do r[#r + 1] = t.list[i] end return selOf(t, r) end,
   ReverseSelection = function(s) local r = {} for i = #s.ids, 1, -1 do r[#r + 1] = s.ids[i] end local n = selOf(s.track, r) n.bRev = true return n end,
-  NewSelection = function(s, nMove, nMore) local l, at = s.track.list, nil for i, x in ipairs(l) do if x == s.ids[1] then at = i end end
-    local r, d = {}, s.bRev and -1 or 1 for k = 0, nMore do r[#r + 1] = l[at + d * (nMove + k)] end return selOf(s.track, r) end,
+  -- (as the game: moved along the track, forwards; longer or shorter at its far end; a selection not on a track yet moves in itself)
+  NewSelection = function(s, nMove, nMore) local l, at = s.track.list, nil
+    for i, x in ipairs(l) do if x == s.ids[1] then at = i end end
+    if not at then l = {} for i = #s.ids, 1, -1 do l[#l + 1] = s.ids[i] end at = #l end
+    local r, d = {}, s.bRev and -1 or 1 for k = 0, #s.ids + nMore - 1 do r[#r + 1] = l[at + d * (nMove - k)] end return selOf(s.track, r) end,
   CreateJoinPoint = function(p, r, t) return jp(p, r, t) end,
   CreateSelection = function(t, a, b, el, p) return new(t, a, b, el, p) end, CreateStation = function(t, a, b, el, _, p) return new(t, a, b, el, p) end,
   CreateSpecial = function(t, j, el, _, p) return new(t, j[1], j[2], el, p) end, GetElementTransformToMatchPoint = function() return {} end, GetElementJoinPointsForTransform = function() return {} end,
@@ -73,8 +76,8 @@ def play(me, other, name, code):
 play(A, B, 'a station placed', 'local t=K.CreateHolder("Train") K.AddSelectionImmeditate(K.CreateStation(t,P(0,1,0),P(16.123456789,1,0),"station",{},{[4]=16})) local c=h.CreateCompositeObject() c.at="5.5 2 7" K.AddAndMoveTrack(h,c,t)')
 play(B, A, 'a piece added by the other player, with its curve and its twist', 'K.AddSelection(h,K.CreateSelection(T(),P(16.123456789,1,0),P(28.1,1.5,0,0.25),"std",{[1]=0.333333333,[4]=12.5}),1,true,false)')
 play(A, B, 'two pieces in one change', 'K.AddSelection(h,K.CreateSelection(T(),P(28.1,1.5,0),P(40,1,0),"std",{[1]=0,[4]=12}),1,false,false) K.AddSelection(h,K.CreateSpecial(T(),{P(40,1,0),P(44,1,0)},"gate",{},{[4]=4}),1,false,false)')
-play(A, B, 'a piece replaced', 'local x=K.CreateSelectionOfSingleSection(T().list[2]) K.ReplaceSelection(h,x,K.CreateSelection(T(),P(16.123456789,1,0),P(28.1,1.5,0),"std",{[1]=0.5,[4]=12.5}),2,false)')
-play(B, A, 'two pieces in a row removed', 'local x=K.CreateSelectionOfSingleSection(T().list[3]) K.RemoveSelection(h,K.NewSelection(x,0,1))')
+play(A, B, 'a piece replaced', 'local x=K.CreateSelectionOfWholeTrack(T()) x=K.NewSelection(x,1-3,1-4) K.ReplaceSelection(h,x,K.CreateSelection(T(),P(16.123456789,1,0),P(28.1,1.5,0),"std",{[1]=0.5,[4]=12.5}),2,false)')
+play(B, A, 'two pieces in a row removed', 'local x=K.CreateSelectionOfWholeTrack(T()) K.RemoveSelection(h,K.NewSelection(x,-1,-2))')
 play(A, B, 'the ride moved', 'local c=h.CreateCompositeObject() K.MoveTrack(h,c,T()) c.at="6 2 8"')
 p = A.eval('MPZ.TrackMsg.Print(T())'); check('the print of the track: the same here, another one is refused', B.eval('recv')('RPRINT|6 2 8|' + p).startswith('OK') and B.eval('recv')('RPRINT|6 2 8|9,9').startswith('REFUSED'))
 q = B.eval('print_()'); good = 'F!std!1,1,1,0,0,0,0!2,1,1,0,0,0,0!'

@@ -496,7 +496,7 @@ do
   local okT, rT = pcall(dofile, MPZ.sBase .. "trackmsg.lua")
   L("trackmsg.lua -> " .. tostring(okT) .. " " .. tostring(rT))
   if okT then
-    local okH, tH = pcall(MPZ.TrackMsg.Hook, tHier, function() return bRemote end, function(o) return HD.xform(o) end)
+    local okH, tH = pcall(MPZ.TrackMsg.Hook, tHier, function() return bRemote end, function(o) return HD.xform(o) end, function(cl) return tOwner[cl] end)
     if okH then HD.tTrackHook = tH else L("trackmsg.lua: " .. tostring(tH)) MPZ.TrackMsg = nil end
   else MPZ.TrackMsg = nil end
 end
@@ -1437,10 +1437,10 @@ rawset(undo, "CommitPreview", function(pt, ...)
       end
       if not rec then L(tPost[pt] and "commit of what the game adds after a placement (the other games make their own)" or "commit of unknown change list") return end
       if rec.tTrack and MPZ.TrackMsg and not rec.tTrains and #rec.tObjs + #rec.tDel + #rec.tChunks + #rec.tTerOps == 0 and not fnAfterCommit then
-        local okT, sMsg, sWhy = pcall(MPZ.TrackMsg.Text, rec.tTrack)
+        local okT, sMsg, sWhy = pcall(MPZ.TrackMsg.Text, rec.tTrack, rec)
         if okT and sMsg and #sMsg < 200000 then
           out(sMsg)
-          if rec.tTrack.sKind ~= "RIDEDEL" then fnAfterCommit = HD.trackLater(rec.tTrack.track) end
+          if rec.tTrack.sKind ~= "RIDEDEL" and rec.tTrack.sKind ~= "GATE" then fnAfterCommit = HD.trackLater(rec.tTrack.track) end
           return
         end
         tStats.nLost = (tStats.nLost or 0) + 1 L("NOT SENT: a track: " .. tostring(okT and sWhy or sMsg)) return
@@ -1760,16 +1760,18 @@ local function postOps(clh)
     else L("what the game adds after a placement: no preview") end
   end
 end
-local function commit(clh, vPos)
+local function commit(clh, vPos, fnShown)   -- (fnShown: what is still to be done once the preview is shown; false = give up)
   if vPos then clh:SetCashPos(vPos) end
   acquire()
   local cl = clh:GetFullUndoChangeList()
   local wt, pt = prevPreview(cl)
   while wt == nil or pt == nil do coroutine.yield() wt, pt = prevPreview(cl) end
   wait(function() return api.undo.IsOperationComplete(wt) end)
+  local bGo = true
+  if fnShown then local okS, r = pcall(fnShown) if not okS then L("while the preview is shown: " .. tostring(r)) end bGo = okS and r end
   local b, nWait = api.undo.CanCommitPreview(pt), 0
   while b == nil and nWait < 300 do coroutine.yield() nWait = nWait + 1 b = api.undo.CanCommitPreview(pt) end
-  if not b then
+  if not b or not bGo then
     wt = api.undo.CancelPreview(pt)
     wait(function() return api.undo.IsOperationComplete(wt) end)
     return false
@@ -3016,7 +3018,7 @@ H.TRAINS = function(a)
   return (commit(clh) and "OK" or "REFUSED") .. "|TRAINS|" .. sK
 end
 -- the track of a ride (trackmsg.lua)
-for sK, sF in pairs({ TRACK = "Track", RIDE = "Ride", RIDEDEL = "Remove", RIDEMOVE = "Move", RPRINT = "Same" }) do
+for sK, sF in pairs({ TRACK = "Track", RIDE = "Ride", RIDEDEL = "Remove", RIDEMOVE = "Move", GATE = "Gate", RPRINT = "Same" }) do
   H[sK] = function(a)
     if not MPZ.TrackMsg then return "REFUSED|" .. sK .. "|no track module" end
     acquire() wait(idle) strokeEnd()
@@ -3051,7 +3053,7 @@ MPZ.tTasks = MPZ.tTasks or {}
 -- Host with several guests: an action a guest made, once applied here, goes on to the other guests as if the host had made
 -- it (with each one's ids). The actions that carry part ids are rewritten; the others carry none and go as they are.
 local tForward = { REPAIR = true, PLACE = true, MOVE = true, DELETE = true, BLUEPRINT = true, PATH = true, DELCHUNK = true, DELVOL = true, OUTLINE = true,
-  TERRAIN = true, CKPT = true, STAMP = true, LAKE = true, HANDLES = true, HPRINT = true, CHUNKS = true, LAKEOP = true, LPRINT = true, BARRIER = true, TRAINS = true, TRACK = true, RIDE = true, RIDEDEL = true, RIDEMOVE = true, RPRINT = true, UNDO = true, REDO = true, STAFF = true, ANIMAL = true, ZONE = true, SET = true, SPEED = true, PARTS = true, MARKET = true, OPTIONS = true, DIFFICULTY = true }
+  TERRAIN = true, CKPT = true, STAMP = true, LAKE = true, HANDLES = true, HPRINT = true, CHUNKS = true, LAKEOP = true, LPRINT = true, BARRIER = true, TRAINS = true, TRACK = true, RIDE = true, RIDEDEL = true, RIDEMOVE = true, GATE = true, RPRINT = true, UNDO = true, REDO = true, STAFF = true, ANIMAL = true, ZONE = true, SET = true, SPEED = true, PARTS = true, MARKET = true, OPTIONS = true, DIFFICULTY = true }
 local function forward(a, res, nFromK)
   if not (bLink and MPZ.Link.sRole == "host") then return end
   local tOthers = {}
@@ -3182,7 +3184,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TERRAIN" or a[2] == "LAKE" or a[2] == "STAMP") then uncovered("ground or water the other game could not change: " .. s:sub(1, 80)) end
             -- (not CloseAttraction: the tool that has just placed a ride closes its station before the others have it)
             if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "SET" and HD.tRideSet[a[3]] then uncovered("a setting of a ride the other game could not change: " .. s:sub(1, 80)) end
-            if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TRAINS" or a[2] == "TRACK" or a[2] == "RIDE" or a[2] == "RIDEDEL" or a[2] == "RIDEMOVE" or a[2] == "RPRINT") then uncovered("a ride the other game could not change: " .. s:sub(1, 80)) end
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TRAINS" or a[2] == "TRACK" or a[2] == "RIDE" or a[2] == "RIDEDEL" or a[2] == "RIDEMOVE" or a[2] == "GATE" or a[2] == "RPRINT") then uncovered("a ride the other game could not change: " .. s:sub(1, 80)) end
             if a[1] == "OK" and a[2] == "HPRINT" then tStats.nPathSame = (tStats.nPathSame or 0) + 1 end
             if a[1] == "OK" and a[2] == "LPRINT" then tStats.nLakeSame = (tStats.nLakeSame or 0) + 1 end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "LAKEOP" or a[2] == "LPRINT") then uncovered("a lake the other game did not cut or join the same way: " .. s:sub(1, 80)) end

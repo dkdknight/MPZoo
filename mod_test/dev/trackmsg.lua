@@ -4,6 +4,7 @@
 -- Loaded by coop.lua, which sends and receives:
 --   TRACK|ride|op^op...      op = A~tunnel~pieces   D~pieces   R~tunnel~old pieces~new pieces
 --   RIDE|type|movement|pieces      RIDEDEL|ride      RIDEMOVE|ride|movement
+--   GATE|N, M or D|station|Entrance or Exit|part|place      the way in or out of a station: new, moved, deleted
 --   RPRINT|ride|what the whole track looks like once done (the other games compare, and ask for the zoo when theirs is not the same)
 local Vector3, TransformQ = require("Vector3"), require("TransformQ")
 local K = api.track
@@ -20,9 +21,19 @@ local function ends(p)
 end
 -- The two ends of a piece alone, always read the same way whatever the selection it was in.
 function M.Ends(one) return one:GetSelectionEndJoinPoint(true), one:GetSelectionStartJoinPoint(false) end
-function M.Piece(track, x)
-  local s, r = K.GetElementName(x), {}
-  local one = K.CreateSelectionOfSingleSection(x)
+-- The piece number i of a selection, as a selection of its own. (Never CreateSelectionOfSingleSection: it takes the number of an
+-- object of the world, and stops the game when given a piece: 25/12/2026.)
+function M.One(sel, i)
+  local n = sel:GetLength()
+  if n == 1 then return sel end
+  local one = K.NewSelection(sel, 1 - i, 1 - n)
+  assert(one:GetLength() == 1 and one:GetSection(1) == sel:GetSection(i), "a piece of a selection not found")
+  return one
+end
+function M.Piece(sel, i)
+  local track, one, r = sel:GetTrack(), M.One(sel, i), {}
+  local x = one:GetSection(1)
+  local s = K.GetElementName(x)
   assert(clean(s) and one:GetLength() == 1, "a piece without a name")
   for k, v in pairs(K.GetTrackParams(x)) do r[#r + 1] = tostring(k) .. "=" .. f9(v) end
   table.sort(r)
@@ -30,9 +41,9 @@ function M.Piece(track, x)
   return (K.IsStationElement(track, s) and "T" or K.IsFlexibleElement(track, s) and "F" or "S") .. "!" .. s .. "!" .. ends(a) .. "!" .. ends(b) .. "!" .. table.concat(r, ",")
 end
 function M.Pieces(sel)
-  local t, track, n = {}, sel:GetTrack(), sel:GetLength()
+  local t, n = {}, sel:GetLength()
   assert(n > 0 and n <= MAXP, "number of pieces")
-  for i = 1, n do t[i] = M.Piece(track, sel:GetSection(i)) end
+  for i = 1, n do t[i] = M.Piece(sel, i) end
   return table.concat(t, ";")
 end
 -- what a piece is recognised by in another game: its element and its two ends, to the centimetre
@@ -46,7 +57,7 @@ M.Sign = sign
 function M.Print(track)
   local sel = K.CreateSelectionOfWholeTrack(track)
   local t, n, h = {}, sel:GetLength(), 5381
-  for i = 1, n do t[i] = sign(M.Piece(track, sel:GetSection(i))) end
+  for i = 1, n do t[i] = sign(M.Piece(sel, i)) end
   table.sort(t)
   for c in table.concat(t, ";"):gmatch(".") do h = (h * 33 + c:byte()) % 2147483647 end
   return n .. "," .. h
@@ -106,15 +117,16 @@ end
 -- the same pieces in this game's track, as one selection
 local function find(track, sPieces)
   local whole, tAt, tWant, nWant, sFirst = K.CreateSelectionOfWholeTrack(track), {}, {}, 0, nil
-  for i = 1, whole:GetLength() do local x = whole:GetSection(i) tAt[sign(M.Piece(track, x))] = x end
+  for i = 1, whole:GetLength() do tAt[sign(M.Piece(whole, i))] = i end
   for s in (sPieces .. ";"):gmatch("([^;]*);") do
     local okS, k = pcall(sign, s)
     if not okS or not tAt[k] then return nil end
-    if not tWant[tAt[k]] then nWant = nWant + 1 tWant[tAt[k]] = true end
+    local x = whole:GetSection(tAt[k])
+    if not tWant[x] then nWant = nWant + 1 tWant[x] = true end
     sFirst = sFirst or k
   end
   if nWant == 0 then return nil end
-  local one = K.CreateSelectionOfSingleSection(tAt[sFirst])
+  local one = M.One(whole, tAt[sFirst])
   if nWant == 1 then return one end
   -- (the pieces of a selection follow one another; which way they are counted is asked of the game, not guessed)
   for _, from in ipairs({ one, K.ReverseSelection(one) }) do
@@ -132,7 +144,7 @@ end
 M.Find = find
 -- What the tool asks of the game while it prepares a change: kept in the record of the hierarchy (coop.lua, tHier).
 -- rec.tTrack = { sKind, sKey, ops } ; sBad when something of it could not be described (the whole zoo goes then).
-function M.Hook(tHier, fnRemote, fnXform)
+function M.Hook(tHier, fnRemote, fnXform, fnOwner)
   local tUndo = {}
   local function put(k, fnSeen)
     local okF, prev = pcall(function() return K[k] end)
@@ -170,12 +182,58 @@ function M.Hook(tHier, fnRemote, fnXform)
   for _, k in ipairs({ "SetMaterialFlexiColourForTrack", "SetMaterialFlexiColourForCarsOnTrack", "SetPatternTextureForCarsOnTrack", "SetSelectionMaterialColourForSemanticTag" }) do
     put(k, function() error("a colour") end)
   end
+  -- The way in and the way out of a station (EntranceExitPlacementMode): the tool gives a point, the game finds the place on the
+  -- platform nearest to it. What it found is what is told.
+  local S, V = W.ridestation, W.volumes
+  local tInfo, tJoin = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+  local function put2(o, k, fnSeen)
+    local prev = o and o[k]
+    if type(prev) ~= "function" then return end
+    M.tGatePrev[k] = prev
+    if pcall(rawset, o, k, function(self, ...) return fnSeen(prev, self, ...) end) then tUndo[#tUndo + 1] = { o, k, prev } end
+  end
+  M.tGatePrev = {}
+  put2(S, "CreateEntranceExitEditToken", function(prev, self, sPart, sType, ...) local i = prev(self, sPart, sType, ...) if i ~= nil then tInfo[i] = { sPart, sType } end return i end)
+  put2(S, "GetEntranceExitEditToken", function(prev, self, st, sType, ...) local i = prev(self, st, sType, ...) if i ~= nil then tInfo[i] = { nil, sType } end return i end)
+  local function gate(sK) return function(prev, self, cl, st, i, ...)
+    local rec = cl ~= nil and fnOwner(cl)
+    if rec and not fnRemote() then
+      rec.tTrack = rec.tTrack or { ops = {} }
+      local t = rec.tTrack
+      local ok, err = pcall(function()
+        assert(t.sKind == nil, "two changes in one")
+        t.sKind, t.sGate, t.sType = "GATE", sK, assert(tInfo[i] and tInfo[i][2], "which gate")
+        t.sKey = assert(MPZ.SetSync.StationKey(S:GetRideStationEntityIDFromEditToken(st)), "station")
+        t.sPart = tInfo[i][1] or S:GetRideEntranceExitInfoPrefabName(i)
+        assert(clean(t.sPart) and (t.sType == "Entrance" or t.sType == "Exit"), "part")
+        t.info = i
+      end)
+      if not ok then t.sBad = "gate: " .. tostring(err) end
+    end
+    return prev(self, cl, st, i, ...)
+  end end
+  put2(S, "AddEntranceExit", gate("N")) put2(S, "MoveEntranceExit", gate("M")) put2(S, "RemoveEntranceExit", gate("D"))
+  put2(V, "CreateMoveObjectPlatformGateJoin", function(prev, self, h, ...)
+    local o = prev(self, h, ...)
+    local rec = h ~= nil and tHier[h]
+    if rec and not fnRemote() then rec.gateJoin = o end
+    return o
+  end)
   M.fnXform = fnXform
   return tUndo
 end
 -- the message of a change being committed, or nil and why
-function M.Text(t)
+function M.Text(t, rec)
   if t.sBad then return nil, t.sBad end
+  if t.sKind == "GATE" then
+    local s = "-"
+    if t.sGate ~= "D" then
+      if not rec or not rec.gateJoin then return nil, "no place" end
+      local p = rec.gateJoin:GetTransform():GetPos()
+      s = f9(p:GetX()) .. "," .. f9(p:GetY()) .. "," .. f9(p:GetZ())
+    end
+    return "GATE|" .. t.sGate .. "|" .. t.sKey .. "|" .. t.sType .. "|" .. t.sPart .. "|" .. s
+  end
   if t.sKind == "TRACK" then
     if #t.ops == 0 then return nil, "nothing in it" end
     return "TRACK|" .. t.sKey .. "|" .. table.concat(t.ops, "^")
@@ -269,6 +327,61 @@ function M.Same(a, x)
   local track = e and K.GetTrackHolder(e)
   if not track then return "REFUSED|RPRINT|no such ride" end
   return (M.Print(track) == tostring(a[3]) and "OK|RPRINT" or "REFUSED|RPRINT|the track is not the same here")
+end
+-- the gates of a station, to compare: which there are, and where to the decimetre
+function M.Gates(e)
+  local S, r = W.ridestation, {}
+  local st = S:GetRideStationEditToken(e)
+  for _, x in ipairs({ { "Entrance", "HasEntranceGate" }, { "Exit", "HasExitGate" } }) do
+    if S[x[2]](S, e) then
+      local i = S:GetEntranceExitEditToken(st, x[1])
+      local n = i and S:GetEntranceExitIDForToken(i)
+      local p = n and W.transform:CalculateWorldPosition(n)
+      r[#r + 1] = x[1] .. (p and string.format("@%.1f,%.1f,%.1f", p:GetX(), p:GetY(), p:GetZ()) or "@?")
+    end
+  end
+  return table.concat(r, " ")
+end
+local tParts = { Entrance = { StationEntranceGate = true, FlatRideEntranceGate = true }, Exit = { StationExitGate = true, FlatRideExitGate = true } }
+function M.Gate(a, x)
+  local sK, sType, sPart = tostring(a[2]), tostring(a[4]), tostring(a[5])
+  local e, S, V = MPZ.SetSync.StationAt(tostring(a[3])), W.ridestation, W.volumes
+  if not e then return "REFUSED|GATE|no such station" end
+  if not tParts[sType] or not tParts[sType][sPart] then return "REFUSED|GATE|part" end
+  local bHas = S[sType == "Entrance" and "HasEntranceGate" or "HasExitGate"](S, e) and true or false
+  if (sK ~= "N" and sK ~= "M" and sK ~= "D") or bHas ~= (sK ~= "N") then return "REFUSED|GATE|" .. (bHas and "one there already" or "none there") end
+  local px, py, pz = tostring(a[6]):match("^([^,]+),([^,]+),([^,]+)$")
+  px, py, pz = tonumber(px), tonumber(py), tonumber(pz)
+  if sK ~= "D" and not (px and py and pz and math.abs(px) < 20000 and math.abs(py) < 20000 and math.abs(pz) < 20000) then return "REFUSED|GATE|place" end
+  local st = S:GetRideStationEditToken(e)
+  local i = sK == "N" and S:CreateEntranceExitEditToken(sPart, sType) or S:GetEntranceExitEditToken(st, sType)
+  local clh = x.newHier()
+  clh:SetPerformTerrainModificationsModifyVolumes(false)
+  local g = W.gameterrain
+  g:SetTerrainEditOpCollisionFlags(clh:GetTerrainEditOperation(), true, false, false, true, true, g.CheckLakesMode_Off, false)
+  local nGroup = S:GetPathJoinPartGroupIDForToken(st)
+  if sK == "D" then
+    V:CreateMoveObjectPlatformGateJoin(clh, nGroup, i, true):Destroy()
+    S:RemoveEntranceExit(clh:GetFullUndoChangeList(), st, i)
+    return (x.commit(clh) and "OK" or "REFUSED") .. "|GATE|D"
+  end
+  local tok = sK == "N" and S:AddEntranceExit(clh:GetFullUndoChangeList(), st, i) or S:MoveEntranceExit(clh:GetFullUndoChangeList(), st, i)
+  local join = V:CreateMoveObjectPlatformGateJoin(clh, nGroup, i, sK == "M")
+  V:SetPlatformGateJoinRaycastToGround(join, true)
+  -- (the place is given while the change is being previewed, as the tool does)
+  local ride = W.transform:CalculateWorldTransform(e)
+  local bFound
+  local ok = x.commit(clh, Vector3:new(px, py, pz), function()
+    clh:BeginVolumeModificationsBlock()
+    join:SetPosition(Vector3:new(px, py, pz), {})
+    bFound = V:GetPlatformGateJoinSuccess(join)
+    if bFound then W.editors:UpdatePreviewTransform(tok, ride:ToLocal(join:GetTransform())) end
+    clh:EndVolumeModificationsBlock()
+    coroutine.yield()
+    if bFound then clh:SetPerformTerrainModificationsModifyVolumes(true) end
+    return bFound
+  end)
+  return (ok and "OK" or "REFUSED") .. "|GATE|" .. sK .. (bFound and "" or "|no place on the platform")
 end
 function M.Remove(a, x)
   local e = MPZ.SetSync.RideAt(tostring(a[2]))
