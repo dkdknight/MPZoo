@@ -9,6 +9,10 @@
 - **New: the finances and the sales of the shops are those of the host for everybody**: this season, the seasons before, the whole
   history with its graph, and what each shop sold, earned and cost, in its window and in the list of the facilities; the donation
   boxes, and the seasons an objective about the profit counts, as well.
+- **New: the track of a transport ride is built together without the zoo being sent again**: a station placed, pieces added,
+  changed and removed, the station made longer, the whole ride moved, turned or demolished, its ways in and out, the colours of
+  the track and of the trains, with undo and redo. A track another player is editing closes the track editor of this one first.
+- **New: the corners of a path rounded, and the path paint brush**, are sent as they are; the zoo was sent again each time.
 - **Transport rides**: the tests of a ride started by one player start for everybody, and its name is shared (neither was sent). Its
   number of trains and their speed no longer send the whole zoo again. Its opening, its ticket price and the loading rules and names
   of its stations now find the ride by its first station.
