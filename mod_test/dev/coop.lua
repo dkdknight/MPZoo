@@ -452,6 +452,7 @@ do
   end
 end
 -- How many trains a ride has, and how fast they go: a change of its window, that the player can undo. Told as it is asked.
+HD.tRideSet = { OpenRide = true, CloseRide = true, TestRide = true, SetTicketPrice = true, SetStationLoadRules = true, SetStationName = true, SetRideName = true }
 HD.trainFn, HD.trainPrev = { N = "SetNumTrains", S = "SetPoweredTrainsSpeed" }, {}
 for sK, k in pairs(HD.trainFn) do
   local o = api.world.GetWorldAPIs().track
@@ -2966,6 +2967,7 @@ end
 local function idle() return not api.undo.IsBusy() and not api.undo.IsPreviewingChangeList() end
 -- TRAINS|N or S|ride|how many, or how fast
 H.TRAINS = function(a)
+  acquire()   -- (a ride this player holds is put back first: it is found by its place)
   local sK, v = tostring(a[2]), tonumber(a[4])
   local prev, e = HD.trainPrev[sK], MPZ.SetSync and MPZ.SetSync.RideAt(tostring(a[3]))
   if not prev or not v or v ~= v or math.abs(v) > 1000 or not e then return "REFUSED|TRAINS|" .. (e and "value" or "no such ride") end
@@ -3134,6 +3136,8 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
             end
             if a[1] == "REFUSED" and (a[2] == "UNDO" or a[2] == "REDO") then uncovered("an undo the other game could not do") end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TERRAIN" or a[2] == "LAKE" or a[2] == "STAMP") then uncovered("ground or water the other game could not change: " .. s:sub(1, 80)) end
+            -- (not CloseAttraction: the tool that has just placed a ride closes its station before the others have it)
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "SET" and HD.tRideSet[a[3]] then uncovered("a setting of a ride the other game could not change: " .. s:sub(1, 80)) end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "TRAINS" then uncovered("the trains of a ride the other game could not change: " .. s:sub(1, 80)) end
             if a[1] == "OK" and a[2] == "HPRINT" then tStats.nPathSame = (tStats.nPathSame or 0) + 1 end
             if a[1] == "OK" and a[2] == "LPRINT" then tStats.nLakeSame = (tStats.nLakeSame or 0) + 1 end

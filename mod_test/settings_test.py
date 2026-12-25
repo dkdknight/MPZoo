@@ -45,8 +45,9 @@ local function known(e) if not RIDES[e] then error("not a ride: the game would c
 W.rides = { GetAllRides = function() if nOff > 500 then return { R2, R1 } end return { R1, R2 } end,
   GetStationsForRide = function(_, e) known(e) if e == R1 then return { nOff + 30 } end if nOff > 500 then return { nOff + 32, nOff + 31 } end return { nOff + 31, nOff + 32 } end,
   OpenRide = function(_, e) RIDES[known(e)] = "open" end, CloseRide = function(_, e) RIDES[known(e)] = "closed" end, TestRide = function(_, e) RIDES[known(e)] = "testing" end,
-  SetTicketPrice = function(_, e, n) FARES[known(e)] = n end }
-W.attractions = { OpenAttraction = function(_, e) SOPEN = assert(ST[e], "not a station") end, CloseAttraction = function(_, e) SOPEN = -assert(ST[e], "not a station") end }
+  CanBeOpened = function(_, e) known(e) return READY ~= false end, CanBeTested = function(_, e) known(e) return READY ~= false end,
+  SetTicketPrice = function(_, e, n) assert(math.type(n) == 'integer' and n >= 0, 'price') FARES[known(e)] = n end }
+W.attractions = { OpenAttraction = function(_, e) SOPEN = assert(ST[e], "not a station") end, CloseAttraction = function(_, e) SOPEN = -assert(ST[e], "not a station") end, TestAttraction = function(_, e) SOPEN = 10 * assert(ST[e], "not a station") end }
 function station(n) for e, x in pairs(ST) do if x == n then return e end end end
 api.track = { GetTrackHolder = function(e) return { e = known(e) } end, GetTrackEntity = function(h) return h.e end, SetRideName = function(h, s) RNAME[known(h.e)] = s end }
 W.track = { SetRideName = function(_, h, s) RNAME[known(h.e)] = s end }
@@ -135,5 +136,16 @@ for _ in range(3):
     for q in (H, G): q.globals().frame(0.5)
     pump()
 check('one station of a ride closed: the same one in the other game', G.eval('SOPEN') == H.eval('SOPEN') == -3, G.eval('SOPEN'))
+H.execute('W.attractions:TestAttraction(station(2))')
+for _ in range(3):
+    for q in (H, G): q.globals().frame(0.5)
+    pump()
+check('a test started from the editor of the track: started in the other game', G.eval('SOPEN') == 20, G.eval('SOPEN'))
+key = G.eval('MPZ.SetSync.RideKey(rideId(2))')
+bad = [G.globals().recv('SET|rides|SetTicketPrice|%s|%s' % (key, v)) for v in ('n1e999', 'n-500', 'nnan', 'sabc', 'z', '')]
+check('a price that is not one: refused, nothing reaches the game', all(x.startswith('REFUSED') for x in bad) and G.eval('ride(2)') == 'testing 350 Petit train', bad)
+check('... a price with cents loses them', G.globals().recv('SET|rides|SetTicketPrice|%s|n350.5' % key).startswith('OK') and G.eval('ride(2)') == 'testing 350 Petit train', G.eval('ride(2)'))
+G.execute('READY = false'); r = [G.globals().recv('SET|rides|%s|%s|' % (f, key)) for f in ('OpenRide', 'TestRide')]
+check('a ride that cannot be opened or tested here: refused, not answered as done', all(x.startswith('REFUSED') for x in r) and G.eval('ride(2)') == 'testing 350 Petit train', r)
 check('a ride that is not there: refused, the game holds', G.eval('recv("SET|rides|OpenRide|7.00,0.00,5.00|")').startswith('REFUSED') and G.eval('recv("SET|track|SetRideName|nil|sx")').startswith('REFUSED'))
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

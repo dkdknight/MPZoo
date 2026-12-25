@@ -192,6 +192,7 @@ local function about(q)
   end
   local nBox = tonumber(q:match("^@D;(%d+)$"))   -- (a donation box: its number in this game)
   if nBox then
+    if math.type(nBox) ~= "integer" then return nil end
     if not MPZ.Coop.Exists(nBox) or not W.scenery:IsDonationsBox(nBox) then return nil end
     return pack(D:GetDonationBoxSpeciesThisSeason(nBox) or {}, D:GetDonationBoxSeasonTrivia(nBox) or {})
   end

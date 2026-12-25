@@ -18,6 +18,7 @@ def game(off):
       api = { track = { GetTrackEntity = function(o) return o.e end, GetTrackHolder = function(e) return { e = e } end }, world = { GetWorldAPIs = function() return { track = track } end } }
       MPZ = { SetSync = { RideKey = function(e) assert(e == R) return "1.00,2.00,3.00" end, RideAt = function(k) return k == "1.00,2.00,3.00" and R or nil end } }
       HD, H, tHier, bRemote, fnAfterCommit = {}, {}, {}, false, nil
+      function acquire() end
       function out(s) OUT[#OUT + 1] = s end
       function newHier() return {} end
       function commit(h) COMMITS = COMMITS + 1 if REFUSE then return false end if h.n then N = h.n end if h.s then S = h.s end return true end

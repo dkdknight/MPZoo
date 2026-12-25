@@ -42,7 +42,7 @@ local tCalls = {
     SetOverpopulationAutomationEnabled = "e", SetOverpopulationRemovalPriority = "e", SetOverpopulationProcessingRule = "e",
     SetOverpopulationExemption = "x", SetOverpopulationDescending = "e", SetSpeciesGenderStorageTag = "e", SetSpeciesGenderColourmorphExempt = "e" },
   habitatboundary = { SetRoofStatus = "e" },
-  attractions = { OpenAttraction = "e", CloseAttraction = "e", SetAnimalTalkMonth = "e", CallJanitorToDomeEntrance = "e" },
+  attractions = { OpenAttraction = "e", CloseAttraction = "e", TestAttraction = "e", SetAnimalTalkMonth = "e", CallJanitorToDomeEntrance = "e" },
   rides = { OpenRide = "r", CloseRide = "r", TestRide = "r", SetTicketPrice = "r", SetStationLoadRules = "s" },
   ridestation = { SetStationName = "t" },
   track = { SetRideName = "h" },
@@ -343,6 +343,14 @@ MPZ.Coop.H.SET = function(a)
   if sFn == "SetStationName" or sFn == "SetRideName" or sFn == "SetParkZoneName_PlayerOverride" then
     if type(t[2]) ~= "string" then return "REFUSED|SET|" .. sFn .. "|name" end
     n = 2 t[2] = t[2]:sub(1, 200)
+  elseif sFn == "SetTicketPrice" then
+    if type(t[2]) ~= "number" or not (t[2] >= 0 and t[2] <= 1e6) then return "REFUSED|SET|" .. sFn .. "|price" end
+    n = 2 t[2] = math.floor(t[2])
+  elseif sFn == "OpenRide" or sFn == "TestRide" then
+    -- (its window has no such button while the ride is not ready: broken down, without power, a track not closed)
+    local okC, bCan = pcall(function() if sFn == "OpenRide" then return W.rides:CanBeOpened(t[1]) end return W.rides:CanBeTested(t[1]) end)
+    if okC and bCan == false then return "REFUSED|SET|" .. sFn .. "|not ready here" end
+    n = 1
   elseif sFn == "SetStationLoadRules" then
     local tIs = { minLoadFraction = "number", minWait = "number", minWaitEnabled = "boolean", maxWait = "number", maxWaitEnabled = "boolean", leaveIfWaiting = "boolean", timeBetweenDepartures = "number" }
     local tR = type(t[2]) == "table" and W.rides:GetStationLoadRules(t[1]) or nil
