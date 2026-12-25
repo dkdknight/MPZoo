@@ -38,6 +38,7 @@ local tCalls = {
   animals = { AttemptToSendToTradeCentre = "e", InstantlySellAnimal = "e", ReleaseAnimalIntoWild = "e", RehomeAnimal = "e",
     RequestTransportToQuarantine = "e", AttemptRequestToTransportAnimalToPosition = "e", AttemptRequestToTransportAnimalToTarget = "et",
     BoxAnimal = "e", UnboxAnimal = "e", RequestTransportToAssignedHabitat = "e",
+    EmergencyCaptureAnimal = "e",   -- (the button of an animal that got out)
     -- a memorial: the game is told which dead animal the next one placed is for, then the memorial is placed as any other part
     -- ("m": the dead animal's id, "c": nothing). WRITTEN WITHOUT THE GAME (22/12/2026).
     SetAnimalGUIDForNextMemorial = "m", ClearNextMemorialAnimal = "c" },
@@ -154,6 +155,10 @@ MPZ.Coop.H.ANIMAL = function(a)
     for _, e in pairs(W.facilities:GetAllExhibitEntityIDs() or {}) do for _, u in pairs(W.exhibits:GetAnimalsInExhibit(e) or {}) do if (type(u) == "table" and tostring(W.exhibits:ExhibitAnimalEntityIDToUID(u.nEntityID)) or tostring(u)) == sGuid then bHere = true end end end   -- (the game lists tables { nEntityID, ... })
     x = bHere and W.exhibits:ExhibitAnimalUIDToEntityID(x) or nil
     if not x then return "REFUSED|ANIMAL|" .. sFn .. "|unknown animal " .. tostring(sGuid) end
+  end
+  if sFn == "EmergencyCaptureAnimal" then   -- (caught already in this game, or dead: nothing to ask it)
+    local okE, bOut = pcall(function() return A:IsAlive(x) and A:IsEscaped(x) and not A:IsAnimalBoxed(x) end)
+    if not okE or not bOut then return "OK|ANIMAL|" .. sFn .. "|" .. sGuid .. "|not out here" end
   end
   local t, n = {}, 0
   if a[5] and a[5] ~= "" then for part in (a[5] .. "~"):gmatch("(.-)~") do n = n + 1 t[n] = dec(part) end end

@@ -12,6 +12,17 @@
 - **New: the track of a transport ride is built together without the zoo being sent again**: a station placed, pieces added,
   changed and removed, the station made longer, the whole ride moved, turned or demolished, its ways in and out, the colours of
   the track and of the trains, with undo and redo. A track another player is editing closes the track editor of this one first.
+- **New: the water network** (the pipes between the lakes and the water filters, and their junctions) is built together. It was
+  sent in no version before: only the player who made it had it.
+- **New: the roofs of the habitats and their pillars** are sent: laid, changed, moved, removed. A roof was in one game only.
+- **New: the gate of a habitat and the way in of an aquarium** are sent as they are; the whole zoo was sent again each time one was
+  placed or removed by hand.
+- **Fixed: a fence changed where it stands** (made higher, of another kind, painted, a post pulled up or moved) was changed for the player
+  who did it only. And a fence that closes no habitat is now found in the other games.
+- **Fixed: a piece of path demolished together with pieces another game did not have** stayed there, and every path laid in its place
+  was refused afterwards.
+- **Fixed: an animal that died in the zoo of the host could be made to die again every twenty seconds in the game of a guest.**
+- The emergency capture of an animal that got out, asked by one player, is asked for everybody.
 - **New: the corners of a path rounded, the path paint brush, and holes cut in a path**, are sent as they are; the zoo was sent
   again each time.
 - **New: a transport ride moved in the same selection as plants, scenery or pieces of path** is moved with them in the other

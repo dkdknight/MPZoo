@@ -42,6 +42,9 @@ local function deadSet()
   local d = {}
   local ok, t = pcall(A.GetDeadAnimalGUIDsForUI, A, nil, true, {})
   if ok and type(t) == "table" then for _, g in pairs(t) do d[tostring(g)] = true end end
+  -- (made to die here already, and this game still counts it among the living: it was made to die again every twenty
+  -- seconds, for as long as the session lasted; seen by hand, 25/12/2026)
+  for g in pairs(M.tDied or {}) do d[g] = true end
   return d
 end
 local function animals()
@@ -183,6 +186,9 @@ MPZ.Coop.H.DRIFTA = function(a)
       if tDead[x[1]] then
         -- dead in the host's zoo: it dies here too (the call works while this game's own deaths are switched off: tried 23/12/2026)
         local ok, err = pcall(A.KillAnimal, A, x[2])
+        M.tKilled = M.tKilled or {}
+        if M.tKilled[x[1]] then M.tDied = M.tDied or {} M.tDied[x[1]] = true end
+        M.tKilled[x[1]] = true
         L("animal " .. x[1] .. " died in the host's zoo, dies here -> " .. tostring(ok) .. " " .. tostring(err or ""))
         M.nKilled = (M.nKilled or 0) + 1
       else
