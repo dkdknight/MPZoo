@@ -134,8 +134,15 @@ MPZ.Coop.H.DRIFT = function(a)
     if tHost[k] ~= mine[k] and tHost[k] ~= "?" and mine[k] ~= "?" and tHost[k] ~= "-" and mine[k] ~= "-" then
       M.tBad[k] = bStill and ((M.tBad[k] or 0) + 1) or 1
       M.nDiff = M.nDiff + 1
-      if k == "animals" and M.tBad[k] == 2 then MPZ.Coop.N.send("DRIFTQ") end
-      if M.tBad[k] >= 3 then tWhy[#tWhy + 1] = k .. " host " .. tostring(tHost[k]) .. " here " .. tostring(mine[k]) end
+      -- the host's list of animals puts most differences right without its zoo. Behind a long queue of actions the answer is
+      -- handled late: it is waited for (90 s at most) before the zoo is asked for (seen on 26/12/2026: a reload for two deaths).
+      local bList = false
+      if k == "animals" then
+        local now = api.time.GetTotalTimeUnscaled()
+        if M.tBad[k] == 2 then MPZ.Coop.N.send("DRIFTQ") M.nListAsked = now end
+        bList = M.nListAsked ~= nil and now - M.nListAsked < 90
+      end
+      if M.tBad[k] >= 3 and not bList then tWhy[#tWhy + 1] = k .. " host " .. tostring(tHost[k]) .. " here " .. tostring(mine[k]) end
     else M.tBad[k] = 0 end
   end
   if #tWhy > 0 then
@@ -171,6 +178,7 @@ end
 -- this player's new animals (hub) are not in the host's zoo yet: neither removed here, nor a reason to ask for the host's zoo
 local function sharing() local K = MPZ.Link return K and K.sRole == "guest" and (K.tArrivalWait or K.bHandoffPending or K.sHandoff or K.tShareAt) and true or false end
 MPZ.Coop.H.DRIFTA = function(a)
+  M.nListAsked = nil
   if sharing() then return "OK|DRIFTA" end
   local tHost, nHost = {}, 0
   for g in (a[2] or ""):gmatch("[^,]+") do tHost[g] = true nHost = nHost + 1 end

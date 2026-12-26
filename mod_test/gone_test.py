@@ -30,6 +30,19 @@ D.execute(code)
 def drift(): return D.eval('function() return MPZ.Coop.H.DRIFTA({ "DRIFTA", "g1", "g2" }) end')()
 for _ in range(6): drift()
 k = list(D.eval('KILLED').values()); check('an animal this game does not count as dead: not made to die for ever', k and set(k) == {2} and len(k) <= 2, k); check('... and no zoo asked for', D.eval('ASKED') == 0)
+# the host's list of animals is waited for behind a long queue: no zoo asked for meanwhile
+Q = lupa.LuaRuntime(unpack_returned_tuples=True)
+Q.execute('''NOW, SENT, ASKED = 100, {}, 0 L = function() end activity = function() return 1 end ask = function() ASKED = ASKED + 1 end
+api = { time = { GetTotalTimeUnscaled = function() return NOW end } }
+M = { nRecv = 0, nDiff = 0, tBad = {}, tSeenHost = {}, tSeenMine = {}, bAuto = true, tMine = { parts = "p", animals = "7/1", staff = "s", zones = "z" } }
+MPZ = { Coop = { H = {}, N = { send = function(x) SENT[#SENT + 1] = x end } } }''')
+Q.execute(cut(s, 'MPZ.Coop.H.DRIFT = function', '\nend\n'))
+def cmp(t, parts='p'): Q.execute('NOW = %d' % t); Q.globals().P = parts; Q.execute('MPZ.Coop.H.DRIFT({ "DRIFT", P, "5/1", "s", "z", "-", "1" })'); return Q.eval('ASKED')
+r = [cmp(100 + 10 * i) for i in range(6)]
+check('two animals more here: the list of the host is asked for once, its zoo is not while the answer waits', r[-1] == 0 and list(Q.eval('SENT').values()) == ['DRIFTQ'], r)
+check('... no answer after 90 s: the zoo is asked for', cmp(100 + 10 + 95) == 1)
+Q.execute('M.nListAsked = nil'); check('... answered, still different: the zoo is asked for', cmp(210) == 2)
+Q.execute('ASKED = 0 M.nListAsked = NOW'); r = [cmp(220 + i, 'other') for i in range(4)]; check('... another difference does not wait for the list', r[-1] >= 1, r)
 # the emergency capture asked by another player
 a = read('animalsync.lua'); b = cut(a, 'if sFn == "EmergencyCaptureAnimal" then', '\n  end\n')
 E = lupa.LuaRuntime(unpack_returned_tuples=True)
