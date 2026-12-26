@@ -148,4 +148,14 @@ check('... a price with cents loses them', G.globals().recv('SET|rides|SetTicket
 G.execute('READY = false'); r = [G.globals().recv('SET|rides|%s|%s|' % (f, key)) for f in ('OpenRide', 'TestRide')]
 check('a ride that cannot be opened or tested here: refused, not answered as done', all(x.startswith('REFUSED') for x in r) and G.eval('ride(2)') == 'testing 350 Petit train', r)
 check('a ride that is not there: refused, the game holds', G.eval('recv("SET|rides|OpenRide|7.00,0.00,5.00|")').startswith('REFUSED') and G.eval('recv("SET|track|SetRideName|nil|sx")').startswith('REFUSED'))
+# an exhibit animal kept in storage is in no exhibit yet: moved all the same; one that lives in both kinds of homes leaves its habitat
+for q in (H, G): q.execute("""local X, A, D = W.exhibits, W.animals, W.animalsDataHelpers
+  X.AnimalDataExists = function(_, u) return u == 'uid-shelf' or u == 'guid-boar' end
+  A.RemoveAnimal = function(_, e) GONE = e == BOAR end TELE = {}
+  MPZ.SetSync.tPrev['exhibits:TeleportExhibitAnimal'] = function(_, e, u) TELE[#TELE + 1] = tostring(u) end""")
+ex = H.eval('MPZ.SetSync.Key(BOAR - 2 + 41)')
+r = [G.globals().recv('SET|exhibits|TeleportExhibitAnimal|%s|s%s' % (ex, u)) for u in ('uid-frog', 'uid-shelf', 'uid-gone')]
+check('an exhibit animal kept in storage goes to its exhibit in the other game; one that is gone is refused', [x[:2] for x in r] == ['OK', 'OK', 'RE'] and G.eval('table.concat(TELE, ",")') == 'uid-frog,uid-shelf' and G.eval('GONE') is None, r)
+r = G.globals().recv('SET|exhibits|TeleportExhibitAnimal|%s|sguid-boar' % ex)
+check('... one that came from a habitat is removed there', r.startswith('OK') and G.eval('GONE') is True, r)
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

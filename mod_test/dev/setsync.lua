@@ -361,6 +361,8 @@ MPZ.Coop.H.SET = function(a)
     for _, x in pairs(W.facilities:GetAllExhibitEntityIDs() or {}) do
       for _, g in pairs(W.exhibits:GetAnimalsInExhibit(x) or {}) do if (type(g) == "table" and tostring(W.exhibits:ExhibitAnimalEntityIDToUID(g.nEntityID)) or tostring(g)) == tostring(sUid) then bHere = true end end   -- (the game lists tables { nEntityID, ... })
     end
+    -- (one kept in storage is in no exhibit yet: the game itself checks it this way before it moves it)
+    if not bHere and sFn == "TeleportExhibitAnimal" and sUid ~= nil then local okD, bIs = pcall(W.exhibits.AnimalDataExists, W.exhibits, sUid) bHere = okD and bIs == true end
     if not bHere then return "REFUSED|SET|" .. sFn .. "|unknown animal " .. tostring(sUid) end
   end
   if sKind == "c" then t[2] = animalByGuid(t[2]) if not t[2] then return "REFUSED|SET|" .. sFn .. "|unknown animal" end end
@@ -396,6 +398,8 @@ MPZ.Coop.H.SET = function(a)
   bApply = true
   local ok, r = pcall(prev, W[sApi], table.unpack(t, 1, n))
   bApply = false
+  -- an animal that came from a habitat (some species live in both): the game removes it there once it is in the exhibit
+  if ok and sFn == "TeleportExhibitAnimal" then local e = animalByGuid(tostring(t[2])) if e then pcall(W.animals.RemoveAnimal, W.animals, e) end end
   -- the uniforms come back as a change to commit, as the staff screen does
   if ok and sFn == "ApplyFlexiColoursToStaffType" and r ~= nil and MPZ.Coop.Commit then return (MPZ.Coop.Commit(r) and "OK" or "REFUSED") .. "|SET|" .. sFn end
   if not ok then return "ERROR|SET|" .. sFn .. "|" .. tostring(r) end

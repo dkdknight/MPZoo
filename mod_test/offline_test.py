@@ -181,6 +181,28 @@ H.eval('function() api.world.GetWorldAPIs().animals:AttemptRequestToTransportAni
 G.eval('function() api.world.GetWorldAPIs().animals:SetAnimalGUIDForNextMemorial("dead-7") end')(); w = pump()
 check('animaux : memorial, l\'animal mort choisi est envoye', len(w) == 2 and w[0] == 'ANIMAL|animals|SetAnimalGUIDForNextMemorial|dead-7|' and H.eval('MPZ.sMem') == 'dead-7', '%s %s' % (w, H.eval('MPZ.sMem')))
 r = G.eval('MPZ.Deliver')('ANIMAL|animals|InstantlySellAnimal|guid-99|'); check('animaux : animal inconnu refuse', r.startswith('REFUSED|'), r)
+# an animal that leaves an exhibit for a habitat: the other game makes it a habitat animal first, from its own id
+MIX = """MPZ.SetSync = MPZ.SetSync or {} MPZ.SetSync.Find = function(k) return k == 'hab' and 77 or nil end
+  local W, t, n = api.world.GetWorldAPIs(), { ['both-1'] = 'both', ['only-1'] = 'only' }, 0
+  local nId, F = 900, W.facilities or {} W.facilities = F
+  W.exhibits.AnimalDataExists = function(_, g) return t[g] ~= nil end
+  W.exhibits.ExhibitAnimalUIDToEntityID = function(_, g) return t[g] and 5 or nil end
+  W.exhibits.TryDestroyExhibitAnimalEntity = function(_, g) t[g] = nil MPZ.sGone = g end
+  W.animals.GetSpeciesFromGUID = function(_, g) return t[g] end
+  W.animals.GetSpeciesPlacementOptions = function(_, s) return s == 'both', true end
+  W.animals.ClaimBoxing = function() return true end
+  local tNew = {}
+  local all, guid = W.animalsDataHelpers.GetAllAnimalEntities, W.animals.EntityIDToAnimalGUID
+  W.animalsDataHelpers.GetAllAnimalEntities = function(...) local r = all(...) for e in pairs(tNew) do r[#r + 1] = e end return r end
+  W.animals.EntityIDToAnimalGUID = function(s, e) return tNew[e] or guid(s, e) end
+  F.CreateAnimalInTradeCentreFromGUID = function(_, g, tok) nId = nId + 1 tNew[nId] = g return nId end
+  api.entity = api.entity or {}
+  api.entity.CreateRequestCompletionToken = function() return 1 end
+  api.entity.HaveRequestsCompleted = function() n = n + 1 return n % 4 == 0 end"""
+G.execute(MIX)
+r = G.eval('MPZ.Deliver')('ANIMAL|animals|AttemptRequestToTransportAnimalToTarget|both-1|khab~n1'); check('animaux : du terrarium a l\'enclos, fait animal d\'enclos puis transporte', r.startswith('OK|') and G.eval('MPZ.sGone') == 'both-1', r)
+r = G.eval('MPZ.Deliver')('ANIMAL|animals|AttemptRequestToTransportAnimalToTarget|both-1|khab~n1'); check('... une seule fois', r.startswith('OK|') and G.eval('(function() local n = 0 for _, e in pairs(api.world.GetWorldAPIs().animalsDataHelpers:GetAllAnimalEntities()) do if api.world.GetWorldAPIs().animals:EntityIDToAnimalGUID(e) == "both-1" then n = n + 1 end end return n end)()') == 1, r)
+r = G.eval('MPZ.Deliver')('ANIMAL|animals|AttemptRequestToTransportAnimalToTarget|only-1|khab~n1'); check('... refuse pour une espece de terrarium seulement', r.startswith('REFUSED|'), r)
 # rating and reputation
 G2 = game(5000, True)[0]; H2 = game(1000, False)[0]
 def pump2():

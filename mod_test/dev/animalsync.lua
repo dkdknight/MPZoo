@@ -101,6 +101,28 @@ for sApi, t in pairs(tWatch) do
     end)
   end
 end
+-- Some species live in exhibits and in habitats. One that leaves an exhibit for a habitat is first made a habitat animal, in
+-- storage, from its own id (AnimalMovementEditMode.HandleMixedMove); the carrying then goes on as for any other animal.
+-- Runs in the coroutine of the message.
+M.FromExhibit = function(sGuid)
+  local X, F = W.exhibits, W.facilities
+  local okD, bIs = pcall(X.AnimalDataExists, X, sGuid)
+  if not okD or bIs ~= true then return nil end
+  local okS, bHab, bExh = pcall(function() return A:GetSpeciesPlacementOptions(A:GetSpeciesFromGUID(sGuid)) end)
+  if not okS or not bHab or not bExh then return nil end
+  local nSess = MPZ.nSess
+  local tok = api.entity.CreateRequestCompletionToken()
+  local ok, id = pcall(F.CreateAnimalInTradeCentreFromGUID, F, sGuid, tok)
+  local n = 0
+  while not api.entity.HaveRequestsCompleted(tok) and n < 600 do
+    n = n + 1
+    if coroutine.yield() or M.bStopped or MPZ.nSess ~= nSess then return nil end
+  end
+  if not ok or not id or id == 0 then L("exhibit animal " .. tostring(sGuid) .. " not made a habitat animal: " .. tostring(id)) return nil end
+  -- (it left its exhibit for the storage just before, by a message of its own; taken out here otherwise)
+  if X:ExhibitAnimalUIDToEntityID(sGuid) then pcall(X.TryDestroyExhibitAnimalEntity, X, sGuid) end
+  return id
+end
 MPZ.Coop.H.ANIMAL = function(a)
   M.nRecv = M.nRecv + 1
   local sApi, sFn, sGuid = a[2], a[3], a[4]
@@ -114,6 +136,7 @@ MPZ.Coop.H.ANIMAL = function(a)
     for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do
       if tostring(A:EntityIDToAnimalGUID(id)) == sGuid then x = id break end
     end
+    if not x and sKind == "et" then x = M.FromExhibit(sGuid) end
     if not x then return "REFUSED|ANIMAL|" .. sFn .. "|unknown animal " .. tostring(sGuid) end
   end
   if sApi == "exhibits" and tonumber(x) then x = tonumber(x) end   -- (a number in the game)
