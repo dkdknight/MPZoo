@@ -21,7 +21,7 @@ class Fake(O.Games):
         self.close(); self.ready(); self.st['used'] = True; self.did.append('start')
         for pc in (1, 2): self.next += 1; self.procs[pc][self.next] = O.GAME
         self.adopt()
-    def session(self): self.did.append('session')
+    def session(self, old=False): self.did.append('session')
     def shared(self): return True
     def keep_logs(self, folder, name): self.did.append('logs ' + name)
     def restore(self): self.did.append('restore'); self.st['release_installed'] = False

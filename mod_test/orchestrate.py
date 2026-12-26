@@ -27,7 +27,8 @@ except Exception: pass
 # needs: None (no game), 'menu' (both games on their main menu), 'session' (a shared zoo), 'own' (the test starts the games itself)
 # chain: may use the games as the test before left them, when that one passed
 # after: only makes sense once that test of the same run passed
-def T(cmd, needs=None, minutes=5, chain=False, what='', after=None): return dict(cmd=cmd, needs=needs, minutes=minutes, chain=chain, what=what, after=after)
+# old: on the first save of the test zoo, not the newest
+def T(cmd, needs=None, minutes=5, chain=False, what='', after=None, old=False): return dict(cmd=cmd, needs=needs, minutes=minutes, chain=chain, what=what, after=after, old=old)
 TESTS = {
     'offline':   T(['offline_test.py'], what='staff logic, two simulated games'),
     'menu':      T(['menu_test.py'], what='menu and settings, simulated'),
@@ -106,8 +107,8 @@ TESTS = {
     'sync30':    T(['sync30_test.py'], 'session', 90, what='the zoo sent thirty times in a row while the host builds'),
     'career2':   T(['career2_test.py'], 'menu', 25, what='the career played together: the story stays the host\'s'),
     'career3':   T(['career2_test.py', 'long'], 'menu', 40, what='a whole career level played by the host, the guest follows every stage'),
-    'escape2':   T(['escape2_test.py'], 'session', 20, True, what='wear of the barriers, animals that get out'),
-    'escape3':  T(['escape3_test.py'], 'session', 25, what='which animals got out or were caught, one by one'),
+    'escape2':   T(['escape2_test.py'], 'session', 20, old=True, what='wear of the barriers, animals that get out'),
+    'escape3':  T(['escape3_test.py'], 'session', 25, old=True, what='which animals got out or were caught, one by one'),
     'difficulty2': T(['difficulty2_test.py'], 'session', 8, True, what='the difficulty set by one player'),
     'refusal2':  T(['refusal2_test.py'], 'session', 12, True, what='a wrong password is refused, and the guest reads why'),
     'sky2':      T(['sky2_test.py'], 'session', 5, False, what='hour, season and weather chosen by the host, then by the guest'),
@@ -235,7 +236,7 @@ class Games:
                 if pc not in up and self.st['mine'][str(pc)] and tlib.val(pc, "tostring(MPZ.nMenuReady or api.world.GetActive())", 3).startswith('startscreen'): up.add(pc)
         if len(up) < 2: raise RuntimeError('the games did not reach their main menu (up: %s)' % sorted(up))
         rest(25)   # the menu's page is drawn after its world
-    def session(self):
+    def session(self, old=False):
         """a shared zoo, started from the lobby as players do"""
         import tlib
         from lanconf import PC1
@@ -247,7 +248,7 @@ class Games:
                 time.sleep(1)
             raise RuntimeError('PC %d does not answer' % pc)
         for pc in (1, 2): page(pc, ('log', 'orchestrator')); tlib.lua(pc, 'MPZ.N.js_push([[MPZ.open()]]) return 1', 2)
-        page(1, ('host', tlib.test_save(), '')); rest(2); page(2, ('join', PC1), ('ready', '1')); rest(8); page(1, ('start',))
+        page(1, ('host', tlib.test_save(old=old), '')); rest(2); page(2, ('join', PC1), ('ready', '1')); rest(8); page(1, ('start',))
         t = time.time()
         while time.time() - t < 240:
             if self.shared(): rest(5); return
@@ -321,7 +322,7 @@ def go(st, G=None, tests=TESTS):
                     if t['needs'] == 'own': G.close(); G.ready(); st['used'] = True; st['release_installed'] = True; save(st)
                     elif not (t['chain'] and before == 'session' and not G.foreign() and G.shared()):
                         G.start()
-                        if t['needs'] == 'session': G.session()
+                        if t['needs'] == 'session': G.session(t['old'])
                 say('%s: %s' % (name, t['what'])); t0 = time.time()
                 end = child(t['cmd'], log, t['minutes'])
                 ok, detail, fails = verdict(log, end)
