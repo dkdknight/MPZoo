@@ -49,6 +49,11 @@
   of actions was applied (what the others did during a load, or during a visit to the hub, on a slow PC), nothing was read
   from the others: they were taken for silent, and the connection was closed. Found with two PCs.
   An action that would never end still closes the connection, after two minutes.
+- **Fixed: the zoo was sent again for an animal that died in the zoo of the host, when a guest had many actions waiting.** The list
+  of the animals of the host puts that right by itself, but it waited behind these actions, and the whole zoo was asked for
+  meanwhile (found and tried again on two PCs).
+- Fixed: an exhibit animal taken from storage and put in an exhibit was refused in the other games. A species that lives both in
+  exhibits and in habitats can go from one to the other. Found by reading the code; tried without the game only.
 - Fixed: an action of another player on a lake, or a terrain stamp, refused by this game could have its preview cancelled twice when the
   session ended just after, which stops the game. Found by reading the code; tried with a pretend undo system only.
 
