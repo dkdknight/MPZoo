@@ -5,6 +5,8 @@
 if MPZ.HealthSync and MPZ.HealthSync.Uninstall then pcall(MPZ.HealthSync.Uninstall) end
 local W = api.world.GetWorldAPIs()
 local A = W.animals
+-- (an animal made here in place of the host's goes by the host's GUID, driftsync.lua)
+local function guidOf(id) local g = A:EntityIDToAnimalGUID(id) return g ~= nil and MPZ.tTwin and MPZ.tTwin[tostring(g)] or g end
 local M = { nSent = 0, nRecv = 0, nIll = 0, nCured = 0 }
 MPZ.HealthSync = M
 MPZ.nHealthGen = (MPZ.nHealthGen or 0) + 1
@@ -13,7 +15,7 @@ local function L(s) MPZ.log("HEALTH " .. tostring(s)) end
 local function animals()   -- those alive in a habitat, by guid
   local t = {}
   for _, h in ipairs(W.habitat:GetHabitats() or {}) do
-    for _, e in ipairs(W.habitat:GetAnimalsInHabitat(h) or {}) do if A:IsAlive(e) then t[tostring(A:EntityIDToAnimalGUID(e))] = e end end
+    for _, e in ipairs(W.habitat:GetAnimalsInHabitat(h) or {}) do if A:IsAlive(e) then t[tostring(guidOf(e))] = e end end
   end
   return t
 end

@@ -52,6 +52,17 @@ local function scan()
   end
   return n
 end
+-- host, to a guest that loads the zoo while the session goes on: name#rank=uid of the zones it would name otherwise (ZONE|KEYS|...)
+M.KeysText = function()
+  scan()
+  local tRank, r = {}, {}
+  for _, z in ipairs(zones()) do
+    tRank[z.sName] = (tRank[z.sName] or 0) + 1
+    local sNow = "z" .. clean(z.sName) .. "#" .. tRank[z.sName]
+    if M.tUid[z.id] and M.tUid[z.id] ~= sNow then r[#r + 1] = sNow .. "~" .. M.tUid[z.id] end
+  end
+  return table.concat(r, "~~")
+end
 -- what the tests and the drift watch compare: the zones' names, and for each staff member the name of its zone
 M.List = function()
   local r, tName = {}, {}
@@ -155,7 +166,17 @@ MPZ.Coop.H.ZONE = function(a)
     return id
   end
   local ok, err = true, nil
-  if sOp == "CREATE" then
+  if sOp == "KEYS" then
+    if not MPZ.sCoopPeer then return "REFUSED|ZONE|KEYS|host" end
+    local t, n = {}, 0
+    for sItem in (table.concat(a, "|", 3) .. "~~"):gmatch("(.-)~~") do
+      local sNow, uid = sItem:match("^(.*)~(.*)$")
+      local id = sNow and M.tId[sNow]
+      if id then t[uid] = id M.tId[sNow] = nil n = n + 1 end
+    end
+    for uid, id in pairs(t) do register(uid, id) end
+    return "OK|ZONE|KEYS|" .. n
+  elseif sOp == "CREATE" then
     if M.tId[a[3]] then return "REFUSED|ZONE|CREATE|" .. a[3] .. "|uid already used" end
     local id
     ok, id = apply(function() return P.CreatePatrolZone(S) end)

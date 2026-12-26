@@ -3,9 +3,17 @@
 local MainHUD = require("Windows.MainHUD")
 MPZ.Speed = MPZ.Speed or {}
 local M = MPZ.Speed
+-- The HUD of the zoo being played, never kept alive from here: this table outlives every zoo, and the HUD of a zoo that was left while its
+-- screen was still drawn was destroyed just after the next one had loaded, with all it holds (see M.DropWorld, link.lua).
+if not getmetatable(M) then
+  local tHud = setmetatable({}, { __mode = "v" })
+  M.hud = nil
+  setmetatable(M, { __index = function(_, k) if k == "hud" then return tHud[1] end end, __newindex = function(t, k, v) if k == "hud" then tHud[1] = v else rawset(t, k, v) end end })
+end
 M.nGen = (M.nGen or 0) + 1
 local nGen = M.nGen
-if not M.tOrig then
+if not M.tOrig or M.tOrigOf ~= tostring(MainHUD) then   -- (the game may load this module again with a zoo: its functions of now)
+  M.tOrigOf = tostring(MainHUD)
   M.tOrig = { Change = MainHUD.ChangeSimulationSpeedSettings, Adv = MainHUD.OnAdvanceWhileRunning, Upd = MainHUD.UpdateDisplay }
 end
 local bRemote = false
@@ -24,7 +32,7 @@ end)
 rawset(MainHUD, "OnAdvanceWhileRunning", function(self, ...) M.hud = self return M.tOrig.Adv(self, ...) end)
 rawset(MainHUD, "UpdateDisplay", function(self, ...) M.hud = self return M.tOrig.Upd(self, ...) end)
 MPZ.Coop.H.SPEED = function(a)
-  if not M.hud then   -- just after loading a zoo the HUD may not have shown itself yet
+  do   -- the HUD of the zoo that is there now: just after a load the one known may be that of the zoo before
     local ok, h = pcall(function() return api.world.GetScript(api.world.GetActive()):GetHUD() end)
     if ok and type(h) == "table" and h.ChangeSimulationSpeedSettings then M.hud = h end
   end

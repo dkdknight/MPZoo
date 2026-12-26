@@ -60,6 +60,8 @@ CE QUI EST PARTAGÉ
 ------------------
   - Construction : objets, bâtiments, plans, allées, barrières, terrain, suppression, annuler/rétablir.
   - Temps : pause, vitesse, date, saison, météo.
+  - Portes, fenêtres, piliers et filets des barrières. Attractions : ouverture, essai, prix, trains,
+    vitesse, couleurs.
   - Argent, crédits de préservation, prêts.
   - Objets : couleurs, texte des panneaux, lumières, façades des boutiques.
   - Visites guidées, marketing, horaires, noms, options de bac à sable.
@@ -68,7 +70,7 @@ CE QUI EST PARTAGÉ
   - Réglages : prix, ouverture/fermeture, chauffages, nourriture, contraception, etc.
   - Animaux : positions, noms, vente, relâcher, quarantaine. Les naissances, les morts et les
     maladies sont décidées par le jeu de l'hôte.
-  - Toute autre construction (rails, portes, piliers de toit...) : le zoo de celui qui construit est
+  - Toute autre construction (rails, zones du parc, territoires sauvages...) : le zoo de celui qui construit est
     envoyé à tous une fois qu'il a terminé (environ 25 secondes).
   - Note et réputation du zoo, nombre de visiteurs visé.
 Le mod surveille en permanence que les deux zoos sont identiques. S'il voit un écart (par exemple une
@@ -78,8 +80,8 @@ chargement quelques secondes : c'est normal.
 LIMITES CONNUES
 ---------------
   - Jusqu'à 9 joueurs : un hôte et 8 invités. Chaque invité parle à l'hôte, qui transmet les actions
-    aux autres. Quand un joueur arrive en cours de partie, tous les invités reçoivent de nouveau le
-    zoo de l'hôte (environ 25 secondes de chargement).
+    aux autres. Quand un joueur arrive en cours de partie, lui seul charge le zoo de l'hôte : les
+    autres attendent en pause (environ 25 secondes) et gardent le leur.
   - Les visiteurs sont simulés par chaque jeu : leur nombre suit la même cible mais ils ne sont pas
     les mêmes personnes au même endroit.
   - Le hub (marché aux animaux, stockage, recherche) est ouvert à tous les joueurs. Pendant qu'un

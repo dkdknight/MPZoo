@@ -9,14 +9,15 @@ def cut(a, b): i = src.index(a); return src[i:src.index(b, i)]
 handler = cut('HD.nBatMax = 8\n', '\nH.STAMP = ') if '\nH.STAMP = ' in src[src.index('HD.nBatMax = 8\n'):] else ''
 handler = handler[:handler.index('  return HD.terCommit(h, 1)\nend\n') + len('  return HD.terCommit(h, 1)\nend\n')]
 forward = cut('local function forward(a, res, nFromK)', '\nend\n') + '\nend\n'
-pump = cut('  local bFresh = false\n  local sHeld', '  L("stopped")')
+pump = cut('  local bFresh = false\n', '  L("stopped")')
 FAKE = """
 return function(G)
-  local MPZ = { nTicks = 1, nPumpGen = 1, Coop = {}, Link = { sRole = G.role or "host", bHold = false, tPeers = { { bHello = true }, { bHello = true } } }, SimSync = {} }
+  local MPZ = { bNoSettle = true, nTicks = 1, nPumpGen = 1, Coop = {}, Link = { sRole = G.role or "host", bHold = false, tPeers = { { bHello = true }, { bHello = true } } }, SimSync = {} }
   local LOG = {}
   local function log(s) LOG[#LOG + 1] = s end
   local function L(s) end
-  local HD, H = { ticketWatch = function() end, undoNow = function() return false end }, {}
+  local HD, H = { ticketWatch = function() end, undoNow = function() return false end, tBuild = { TERRAIN = true }, tUndone = {}, tSteps = {}, stepName = function() return "?" end,
+    step = function(s) G.steps = (G.steps or 0) + 1 end, echoUndone = function() end, lend = function() return false end, again = function(_, _, r) return r end, payBack = function() end, giveBack = function() end }, {}
   local tStats, tInject, bLink, bStop, bRemote, nFrom = { nRecv = 0 }, {}, true, false, false, 1
   local nPumpGen = 1
   local FR, TODO, nF = {}, {}, 0
@@ -40,6 +41,7 @@ return function(G)
     task = { YieldFrame = function() coroutine.yield() return false end }, time = { GetTotalTimeUnscaled = function() return 0 end } }
   local function wait(fn) while not fn() do coroutine.yield() end end
   local function acquire() end
+  local uncovered = function() end
   local function release() end
   local nTerOpen, bAutoPaint = 0, true
   local tBrushSet = { dig = true, paint = true }
@@ -66,9 +68,9 @@ return function(G)
   end
   local P = coroutine.create(fn)
   return { feed = function(at, k, s) FR[#FR + 1] = { at = at, k = k, s = s } end,
-    run = function(n) for _ = 1, n do nF = nF + 1 if coroutine.status(P) ~= "dead" then local ok, e = coroutine.resume(P) if not ok then log("PUMP ERROR " .. tostring(e)) end end end end,
+    run = function(n) for _ = 1, n do nF = nF + 1 MPZ.nTicks = MPZ.nTicks + 1 if coroutine.status(P) ~= "dead" then local ok, e = coroutine.resume(P) if not ok then log("PUMP ERROR " .. tostring(e)) end end end end,
     stop = function() bStop = true end, hold = function(b) MPZ.Link.bHold = b end, nobatch = function() MPZ.bNoTerBatch = true end,
-    log = function() return table.concat(LOG, "\\n") end, nTer = function() return tStats.nTer or 0 end, frame = function() return nF end }
+    log = function() return table.concat(LOG, "\\n") end, nSteps = function() return G.steps or 0 end, nTer = function() return tStats.nTer or 0 end, frame = function() return nF end }
 end
 """
 ok = n = 0
@@ -87,6 +89,7 @@ for i in range(20):
     want += ['dig%d' % i, 'paint%d' % i]
 w.feed(1, 1, 'UNDO|'); w.run(80)
 check('every brush used once, in order', ops(w) == ' '.join(want), ops(w))
+check('one step for each edit, as in the game of the player who made them', w.nSteps() == 20, w.nSteps())
 check('twenty edits made in three changes', len(lines(w, 'made[')) == 3, len(lines(w, 'made[')))
 check('every message answered', lines(w, 'to1:').count('to1:OK|TERRAIN') == 40, len(lines(w, 'to1:')))
 check('the third player gets the same messages in the same order, and never the sender', lines(w, 'fwd') == ['fwd2:' + m for m in msgs] + ['fwd2:UNDO|'], lines(w, 'fwd')[:6])
@@ -99,6 +102,11 @@ def alone(nob):
         w.run(1)
         if lines(w, 'made['): return f
 check('an edit alone is made in the same frame as before', alone(False) == alone(True), (alone(False), alone(True)))
+# a stroke that arrives edit by edit, as fast as the game sends them (one every 2 frames): gathered, nothing lost
+w = world()
+for i in range(40): w.feed(1 + 2 * i, 1, T('dig', i))
+w.run(160); nMade = len(lines(w, 'made['))
+check('forty edits of a long stroke, one every other frame: at most twelve changes, all in order', nMade <= 12 and ops(w) == ' '.join('dig%d' % i for i in range(40)), (nMade, ops(w)))
 # 3. two players at once: never in one change
 w = world()
 for i in range(3): w.feed(1, 1, T('dig', i)); w.feed(1, 2, T('dig', 10 + i))

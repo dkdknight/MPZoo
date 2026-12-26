@@ -6,13 +6,17 @@
 -- The page says what the player did with window.__mpzOut (read by lobby.lua); lobby.lua answers with MPZ.set / MPZ.saves /
 -- MPZ.chat / MPZ.open. Nothing of the game's own page is changed apart from the added card.
 return function(bFrench)
-  return "(function(){\nvar FR = " .. (bFrench and "true" or "false") .. ";\n" .. [==[
+  return "(function main(){\nvar FR = " .. (bFrench and "true" or "false") .. ";\n" .. [==[
 if (location.href.indexOf('Frontend.html') < 0) return 'other page';
 if (window.MPZ) return 'already there';
+if (!document.body || !document.head) {   // handed over while the page is still being read
+  if (!window.__mpzWait) { window.__mpzWait = true; document.addEventListener('DOMContentLoaded', main); }
+  return 'waiting for the page';
+}
 function T(f, e) { return FR ? f : e; }
 var out = window.__mpzOut = [];
 function send() { out.push(Array.prototype.slice.call(arguments).join('\u001f')); }
-var S = { phase: 'none', where: 'menu', role: '', players: [], addrs: [], error: '', name: '', save: '', clip: '', last: '', port: 47800 };
+var S = { phase: 'none', where: 'menu', role: '', players: [], addrs: [], error: '', name: '', save: '', clip: '', last: '', port: 47800, version: '' };
 var shownErr = '', saves = [], opened = false, tab = 'host', panelOpen = false, unread = 0, filter = '', typing = {}, lists = [];
 
 function h(tag, cls, txt) {
@@ -126,6 +130,17 @@ function toast(text) {
   setTimeout(function () { if (e.parentNode) e.parentNode.removeChild(e); }, 7000);
 }
 
+// closes what is open of the window or the panel -> whether there was something to close
+function shut() {
+  var game = S.where === 'game', was = game ? panelOpen && !!S.role : opened;
+  if (game) { panelOpen = false; send('panel', '0'); } else { opened = false; send('shut'); }
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // (or the keys would still go to a hidden field)
+  paint();
+  return was;
+}
+// Escape, also while something is being typed; the game's own Escape is held by lobby.lua meanwhile
+window.addEventListener('keydown', function (ev) { if (ev.keyCode === 27 && shut()) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+
 // ---------------------------------------------------------------- the menu
 var root = h('div'); root.id = 'mpz_root';
 var tabHost = h('div', 'mpz-tab', T('Héberger une partie', 'Host a game'));
@@ -140,8 +155,9 @@ nameIn.addEventListener('focus', function () { typing.name = true; });
 nameIn.addEventListener('blur', function () { typing.name = false; sayName(); });
 onEnter(nameIn, function () { nameIn.blur(); });
 var closeX = h('div', 'mpz-x', '×');
-closeX.addEventListener('click', function () { opened = false; send('shut'); paint(); });
-var head = h('div', 'mpz-head', null, h('div', 'mpz-title', 'MPZoo – ' + T('Multijoueur', 'Multiplayer')), tabs, h('div', 'mpz-grow'),
+closeX.addEventListener('click', shut);
+var headVer = h('div', 'mpz-small');   // the installed version of the mod: every player needs the same
+var head = h('div', 'mpz-head', null, h('div', 'mpz-title', 'MPZoo – ' + T('Multijoueur', 'Multiplayer')), headVer, tabs, h('div', 'mpz-grow'),
   h('div', 'mpz-small', T('Pseudo', 'Player name')), (function () { nameIn.style.marginLeft = '1vh'; return nameIn; })(), closeX);
 var err = h('div', 'mpz-err'); var note = h('div', 'mpz-err');
 
@@ -235,6 +251,12 @@ function playersInto(box, title) {
     if (p.host) r.appendChild(h('span', 'mpz-tag', T('hôte', 'host')));
     if (p.me) r.appendChild(h('span', 'mpz-tag', T('vous', 'you')));
     if (!p.host && S.phase.indexOf('lobby') === 0) r.appendChild(h('span', 'mpz-tag ' + (p.ready ? 'mpz-ok' : 'mpz-no'), p.ready ? T('prêt', 'ready') : T('pas prêt', 'not ready')));
+    var inZoo = S.phase === 'game' && !p.me && p.up !== false;
+    if (inZoo && p.st === 'p') r.appendChild(h('span', 'mpz-tag mpz-ok', T('dans le zoo', 'in the zoo')));
+    if (inZoo && p.st === 'l') r.appendChild(h('span', 'mpz-tag', T('charge le zoo…', 'loading the zoo…')));
+    if (inZoo && p.st === 'h') r.appendChild(h('span', 'mpz-tag', T('dans le hub', 'in the hub')));
+    if (inZoo && p.st === 's') r.appendChild(h('span', 'mpz-tag mpz-no', T('ne répond plus', 'not responding')));
+    if (inZoo && p.st === 'u') r.appendChild(h('span', 'mpz-tag mpz-no', T('inconnu', 'unknown')));
     if (!p.me && p.up === false) r.appendChild(h('span', 'mpz-tag mpz-no', T('connexion perdue', 'connection lost')));
     box.appendChild(r);
   });
@@ -244,10 +266,10 @@ function playersInto(box, title) {
 // ---------------------------------------------------------------- in a zoo: button, panel, messages
 var badge = h('span', 'mpz-badge');
 var tog = h('div', null, null, h('span', null, 'MPZoo'), badge); tog.id = 'mpz_tog';
-tog.addEventListener('click', function () { panelOpen = !panelOpen; if (panelOpen) unread = 0; paint(); bottom(); });
+tog.addEventListener('click', function () { panelOpen = !panelOpen; if (panelOpen) unread = 0; send('panel', panelOpen ? '1' : '0'); paint(); bottom(); });
 var panTitle = h('div', 'mpz-title mpz-grow'), panPlayers = h('div', 'mpz-box'), panState = h('div', 'mpz-small mpz-mut');
 var panX = h('div', 'mpz-x', '×');
-panX.addEventListener('click', function () { panelOpen = false; paint(); });
+panX.addEventListener('click', shut);
 var bResync = btn('mpz-sec', T('Resynchroniser', 'Resynchronise'), function (ev, b) {
   send('resync'); off(b, true); setTimeout(function () { off(b, false); }, 120000);
 });
@@ -292,6 +314,7 @@ function paint() {
   show(tabs, ph === 'none'); show(pHost, ph === 'none' && tab === 'host'); show(pJoin, ph === 'none' && tab === 'join');
   tabHost.className = 'mpz-tab' + (tab === 'host' ? ' mpz-on' : ''); tabJoin.className = 'mpz-tab' + (tab === 'join' ? ' mpz-on' : '');
   show(pLobby, lobby); show(pWait, !lobby && ph !== 'none');
+  headVer.textContent = S.version ? 'v' + S.version : ''; headVer.style.marginRight = '3vh';
   err.textContent = S.error; show(err, !!S.error);
   note.textContent = S.notice || ''; show(note, !!S.notice && !S.error);
   if (!typing.name && nameIn.value !== S.name) nameIn.value = S.name;
@@ -341,10 +364,10 @@ function paint() {
     }
   }
   if (game && S.role) {
-    panTitle.textContent = 'MPZoo · ' + (host ? T('vous hébergez', 'you host') : T('invité', 'guest'));
+    panTitle.textContent = 'MPZoo · ' + (host ? T('vous hébergez', 'you host') : T('invité', 'guest')) + ' · v' + S.version;
     playersInto(panPlayers, T('Joueurs', 'Players'));
     panState.textContent = S.wait || linkText();
-    show(bStopWait, host && !!S.wait);
+    show(bStopWait, host && !!S.wait && !S.waitplay);
     show(bResync, true); show(bInvite2, host && S.steam);
     bQuit.textContent = Date.now() - quitArmed < 4000 ? T('Confirmer ?', 'Confirm?') : T('Quitter', 'Leave');
   }
@@ -359,6 +382,7 @@ function lit(c, on) {
     e.className = on ? s + ' hover focused' : s;
   });
 }
+var cardFast = 0;   // looked for often until it is there the first time
 function card() {
   try {
     if (document.getElementById('mpzoo_card')) return;
@@ -375,6 +399,7 @@ function card() {
     c.addEventListener('mouseleave', function () { lit(c, false); });
     c.addEventListener('click', function () { lit(c, false); MPZ.open(); });
     box.appendChild(c);
+    if (cardFast) { clearInterval(cardFast); cardFast = 0; }
     send('card');
   } catch (ex) { }
 }
@@ -383,12 +408,13 @@ window.MPZ = {
   set: function (s) { var k; for (k in s) S[k] = s[k]; if (s.fr !== undefined) FR = !!s.fr; paint(); },
   saves: function (l) { saves = l || []; paintSaves(); },
   chat: function (c) { addLine(c); },
+  close: shut,
   open: function (keep) { opened = true; send('open', keep ? 'keep' : ''); paint(); }
 };
 var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 document.body.appendChild(root); document.body.appendChild(tog); document.body.appendChild(panel); document.body.appendChild(toasts);
 paint(); paintSaves();
-card(); setInterval(card, 500);
+cardFast = setInterval(card, 50); card(); setInterval(card, 500);
 send('hello');
 return 'installed';
 })()]==]

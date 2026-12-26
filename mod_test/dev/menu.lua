@@ -175,8 +175,9 @@ end
 -- called every frame by boot.lua
 M.Tick = function()
   M.nTick = (M.nTick or 0) + 1
-  if M.nTick % 60 == 30 then local ok, err = pcall(M.Card) if not ok and err ~= M.sCardErr then M.sCardErr = err L("card error: " .. tostring(err)) end end
-  if M.nTick % 20 == 0 then local ok, err = pcall(M.Hook) if not ok and err ~= M.sHookErr then M.sHookErr = err L("hook error: " .. tostring(err)) end end
+  if M.nTick % 5 == 0 then local ok, err = pcall(M.Card) if not ok and err ~= M.sCardErr then M.sCardErr = err L("card error: " .. tostring(err)) end end
+  if M.nTick % (M.hudHooked and 20 or 5) == 0 then local ok, err = pcall(M.Hook) if not ok and err ~= M.sHookErr then M.sHookErr = err L("hook error: " .. tostring(err)) end end
+  if M.nTick % 60 == 7 and MPZ.Link and MPZ.Link.sRole then pcall(M.HookZooEscape) end
   if M.hudAgain then
     local hud, fn = M.hudAgain, M.fnAgain
     M.hudAgain, M.fnAgain = nil, nil
@@ -192,9 +193,10 @@ M.T, M.Text, M.Config, M.Port = T, text, config, port
 M.Card = function()
   if M.bJs or M.bOff or (M.nJsTries or 0) >= 20 then return end
   -- only once the main menu is there: its page runs, so the interface's JavaScript engine is initialised
-  if not M.hudHooked or M.nHookTick == nil or M.nTick - M.nHookTick < 120 then return end
+  -- (it was 120 turns, then 60 more: the card came about four seconds after the others)
+  if not M.hudHooked or M.nHookTick == nil or M.nTick - M.nHookTick < 10 or M.nTick < (M.nNextTry or 0) then return end
   -- never while the game changes world (a zoo being loaded or left): a precaution, no crash was traced to it. The game must
-  -- have been quiet for 60 turns.
+  -- have been quiet for 10 turns.
   local okQ, bQuiet = pcall(function()
     local sW = tostring(api.world.GetActive())
     if api.game.IsInWorldSwitch and api.game.IsInWorldSwitch() then return false end
@@ -203,10 +205,11 @@ M.Card = function()
   end)
   if not (okQ and bQuiet) then M.nQuietFrom = nil return end
   M.nQuietFrom = M.nQuietFrom or M.nTick
-  if M.nTick - M.nQuietFrom < 60 then return end
+  if M.nTick - M.nQuietFrom < 10 then return end
   local N = MPZ.N
   if not (N and N.js_init and N.js_set and N.js_push) then M.nJsTries = 20 return end
   M.nJsTries = (M.nJsTries or 0) + 1
+  M.nNextTry = M.nTick + 60
   local r = N.js_init()
   if r and r >= 1 then
     local okU, fnUi = pcall(global.dofile, MPZ.sBase .. "ui.lua")
@@ -224,6 +227,20 @@ M.OnPage = function(sWhat)
 end
 
 ---------------------------------------------------------------- hook on the Sandbox card
+M.Escape = function() local B = MPZ.Lobby local ok, b = pcall(function() return B and B.Escape and B.Escape() end) return ok and b == true end
+-- in a zoo: the game's Escape goes through one function of the zoo's own handler, once per press (its last argument: another key, the one that
+-- cancels or deletes). Every zoo has a new handler, and loads that file again (real game, 26/12/2026): it is swapped on the handler itself.
+M.HookZooEscape = function()
+  local h = api.world.GetScript(api.world.GetActive()).escapeHandler
+  if type(h) ~= "table" or global.rawget(h, "_HandleCancelOrSettings") ~= nil then return end
+  local f = h._HandleCancelOrSettings
+  if type(f) ~= "function" then return end
+  global.rawset(h, "_HandleCancelOrSettings", function(self, bModes, bClose, bOpen, bDelete, ...)
+    if not bDelete and M.Escape() then return end
+    return f(self, bModes, bClose, bOpen, bDelete, ...)
+  end)
+  L("Escape closes the panel in this zoo")
+end
 M.OnMode = function(hud, sMode, ...)
   -- with the Multiplayer card in place, the Sandbox card is the game's own again
   if sMode ~= "sandbox" or M.bOff or not MPZ.Link or M.bCard then return M.fnOrig(hud, sMode, ...) end
@@ -246,6 +263,9 @@ M.Hook = function()
   ui:RemoveListener(tL[1])   -- the first listener of the list is the one of the mode cards
   tL[1] = ui:AddListener_Frontend_ModeSelect(function(self, ...) return MPZ.Menu.OnMode(self, ...) end, hud)
   M.hudHooked = hud
+  -- Escape closes the multiplayer window, and nothing else with the same press
+  local fBack = hud.GoBack
+  if type(fBack) == "function" then global.rawset(hud, "GoBack", function(...) if M.Escape() then return end return fBack(...) end) end
   M.nHookTick = M.nHookTick or M.nTick
   M.nHooks = (M.nHooks or 0) + 1
   L("hooked on the Sandbox card (" .. M.nHooks .. ")")

@@ -20,6 +20,9 @@ function session()
   MPZ.Coop = { H = { PLACE = function() return tLoc end }, N = { send = function() return 7 end }, tInject = { "x" }, tStats = { nOk = 3 } }
   MPZ.PartSet = { Apply = function() return ps end }
   MPZ.tPrevLeft = { ptReal = thing() }
+  local w = thing()
+  MPZ.SetSync = { Key = function() return w end } MPZ.tCoopCb = { bcl = function() return w end }
+  MPZ.Drift = { tAsk = { 1 }, Read = function() return w end }
   MPZ.bSession = true
 end
 """)
@@ -34,7 +37,7 @@ L.execute('session() RAN = M.DropWorld and M.DropWorld()')
 check('a running session keeps its objects', g.BEFORE == 0 and L.eval('MPZ.Coop.H.PLACE ~= nil'), g.BEFORE)
 L.execute('R = api.game.RequestTransition("sandbox")')
 check('the zoo is left all the same', g.R == 'ok' and g.LEFT)
-check('its four objects were destroyed before it was left', g.BEFORE == 4, '%s before' % g.BEFORE)
+check('its five objects were destroyed before it was left', g.BEFORE == 5, '%s before' % g.BEFORE)
 L.execute('LOBBY = MPZ.Coop.tStats.nOk + #MPZ.Coop.tInject + MPZ.Coop.N.send("x")')
 check('what is read between two sessions is still there', g.LOBBY in (10, 11), g.LOBBY)
 L.execute('session() collectgarbage() collectgarbage()')
@@ -44,5 +47,5 @@ for zoo, want in (('zoo 1', 1), ('zoo 2', 0)):
     L.execute('''M.StopSession() M.DropWorld() LEFT, BEFORE, AFTER, ZOO, MPZ.nTicks = false, 0, 0, "zoo 1", 100
       session() TASK = coroutine.create(function() local o = thing() coroutine.yield() o = nil end) coroutine.resume(TASK)
       M.StopSession() M.LeaveWorld() N0 = BEFORE coroutine.resume(TASK) TASK = nil MPZ.nTicks = 102 R2 = M.DropAgain() MPZ.nTicks = 103 ZOO = "%s" R3 = M.DropAgain()''' % zoo)
-    check('left in the frame of the stop, %s: done again three frames later only if the zoo is still there' % ('same zoo' if want else 'another zoo'), g.N0 == 4 and not g.R2 and bool(g.R3) == bool(want) and g.BEFORE == 4 + want, (g.N0, g.R2, g.R3, g.BEFORE))
+    check('left in the frame of the stop, %s: done again three frames later only if the zoo is still there' % ('same zoo' if want else 'another zoo'), g.N0 == 5 and not g.R2 and bool(g.R3) == bool(want) and g.BEFORE == 5 + want, (g.N0, g.R2, g.R3, g.BEFORE))
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)

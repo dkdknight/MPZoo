@@ -11,7 +11,7 @@ import os, re, shutil, subprocess, sys, zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 J = lambda *a: os.path.join(ROOT, *a)
 # the Lua files the game loads at run time (the other files of mod_test/dev are test and probe scripts)
-LUA = ['boot', 'link', 'session', 'coop', 'partset', 'anim', 'speed', 'simsync', 'staffsync', 'ratingsync', 'animalsync', 'setsync', 'zonesync', 'toursync', 'gamesync', 'healthsync', 'fencesync', 'skysync', 'driftsync', 'careersync', 'menu', 'lobby', 'report', 'ui', 'version']
+LUA = ['boot', 'link', 'session', 'coop', 'partset', 'anim', 'speed', 'simsync', 'staffsync', 'ratingsync', 'animalsync', 'setsync', 'zonesync', 'toursync', 'gamesync', 'healthsync', 'fencesync', 'skysync', 'exhibit', 'driftsync', 'gene', 'careersync', 'menu', 'lobby', 'report', 'ui', 'version']
 def run(cmd, **kw):
     print('>', cmd if isinstance(cmd, str) else ' '.join(cmd)); r = subprocess.run(cmd, **kw)
     if r.returncode: sys.exit('FAILED: %s' % (cmd,))
@@ -52,6 +52,7 @@ for y in ('18', '2022'):
         if os.path.exists(p) and not vs: vs = p
 if not vs: sys.exit('Visual Studio (C++ tools) not found')
 open(bat, 'w', newline='\r\n').write('@echo off\ncall "%s" >nul 2>&1\ncd /d "%s"\ncl /nologo /O2 /LD /W3 /D_CRT_SECURE_NO_WARNINGS "%s" /Fe:mpzoo.dll /Fo:mpzoo.obj\n' % (vs, obj, J('mod_test', 'src', 'mpzoo.c')))
+open(bat, 'a', newline='\r\n').write('if errorlevel 1 exit /b 1\ncl /nologo /O2 /LD /W3 /D_CRT_SECURE_NO_WARNINGS "%s" /Fe:mpzgene.dll /Fo:mpzgene.obj\n' % J('mod_test', 'src', 'mpzgene.c'))
 run(['cmd.exe', '/c', bat])
 # 3. content pack
 ovl = J('mod', 'pack', 'MPZoo', 'Main.ovl'); cobra = J('third_party', 'cobra-tools', 'ovl_tool_cmd.py')
@@ -75,6 +76,7 @@ if os.path.exists(J('release', 'dist')): shutil.rmtree(J('release', 'dist'))
 g = os.path.join(dist, 'files', 'game')
 os.makedirs(os.path.join(g, 'MPZoo')); os.makedirs(os.path.join(g, 'Win64', 'ovldata', 'MPZoo'))
 shutil.copy(os.path.join(obj, 'mpzoo.dll'), g)
+shutil.copy(os.path.join(obj, 'mpzgene.dll'), os.path.join(g, 'MPZoo'))   # (the genes of the animals made for another player's, gene.lua)
 for n in LUA: shutil.copy(J('mod_test', 'dev', n + '.lua'), os.path.join(g, 'MPZoo'))
 for n in ('Main.ovl', 'Manifest.xml'): shutil.copy(J('mod', 'pack', 'MPZoo', n), os.path.join(g, 'Win64', 'ovldata', 'MPZoo'))
 shutil.copy(J('launcher', 'bin', 'Release', 'MPZoo.exe'), dist)

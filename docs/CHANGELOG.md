@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased - three players and more
+
+- **Only the player who needs the zoo loads it**: joining, coming back after a crash, a refused undo, fence, path or lake. The others keep playing in
+  their zoo; what they do during the save is done right after it.
+- **A player who comes back while still loading** is recognised, and gets the current zoo once that load is over instead of a second one in the middle.
+- **The list of players** says who is loading, who is in the zoo and who is gone, for every player.
+- **Undo says which step it takes back.** When another player's action came in between, it took away something else in the other games.
+- **Two players moving or deleting the same object** end with the same zoo: the host's order rules.
+- **What a player holds in a build tool was taken away by another player**: the tool is put down, instead of handing the game an object that is gone.
+- **A tool closed in the very moment the session stops** no longer leaves a preview open for ever, with a load behind it that never ends.
+- **Numbers of objects the game uses again** no longer point to another object in the other games.
+- **Changes to a fence that stands** (height, material, curve, a post moved, colours), gates, windows, pillars and nets are shared without a reload.
+- **Rides** (open, test, price, name, trains, speed, colours), **names** of buildings and objects, and the shop of a vendor are shared.
+- **Paths taken away** are found from a point inside them; a refused path change is no longer ignored. **Blueprints**: the parts are paired by place.
+- **Little money**: what another player built is built here too, the shared money pays for it.
+- **The zoos compare where things stand**, not only how many there are.
+- **An action the game never finishes** is given up after 40 s, a load refused because another is pending is asked again, and a session that
+  stopped working starts again.
+- **Exit to desktop** no longer stays on a black screen: the mod says goodbye, closes its connection and ends its own task.
+- **Building with a tool open while others build**: a preview nobody holds is taken away, an open tool gets its preview back once a second at most,
+  and what a player holds in hand is no longer compared as if it were laid. These were behind most loads of a first evening with three players.
+- **A load that never ends**: tools stay closed until the zoo is loaded, and a tool that waits for a preview nobody answers for is let go after 40 s.
+- **Nobody is paused while another player loads the zoo**, also with two players. What a guest did just before its load is kept.
+- **Animals from the hub are no longer lost**: a zoo is shared once every animal is out of its crate, one player at a time sends animals, a guest's zoo never
+  replaces the host's if it lacks one of its animals, and the host's zoo is copied to the disk first (`before_1` to `before_3.bin`).
+- **Back from the hub**: the session waits for the player to be in the zoo again. It used to start on the empty world behind the hub, and the game stopped.
+- **Who joins gets the zoo at once**, even while somebody's animals are on their way.
+- **Habitats have one name for everybody** (the host's), so animals go to the habitat that was chosen. **Pinned species** are compared and put right.
+- **Another player's brush strokes** are gathered into fewer changes of the ground.
+- **What the host's game refuses is tried once more** (parts that only go on the ground, collision checks off for that one action); if it is still refused, that object
+  is taken away from the guest's game instead of the whole zoo loaded again. The entrance of a burrow is set down again as the game's own tool does, and accepted.
+- **The version of the mod** is shown in the Multiplayer window, and a refused join names both versions.
+- **A guest's game no longer stops right after a load**: the mod kept the last object in hand when a zoo was left, and it was destroyed in the next one.
+- **No load during play that the player did not ask for.** Objects, animals and staff that differ are put right one by one. For the rest the player is told, and
+  clicks Resynchronise when it suits them.
+- **New animals appear in every game without a load**, whoever brings them, with their species, sex, name, colours, genes and age. The game cannot set the last two, so
+  a small library, `mpzgene.dll`, writes them into the copy. **Exhibit animals** too; there the age, colours and genes come right with the next load.
+- **An invisible group that holds a building together** was counted as an object: the zoos never matched and guests loaded again and again.
+- **The fence of an aviary** can be changed without a load: each game moves the net itself.
+- **The staff** is compared by name and put right, never a reason for a load. A new employee is told once it has a place.
+- **A load waits for the tool in hand** and says so, instead of never ending.
+- **Escape** closes the Multiplayer window and the panel, and the **Multiplayer card** is there at once.
+- **The chat says who was disconnected and why**, and who came back.
+- **In progress**: play with three real players on the latest of these changes. Paths and ground that differ are only told.
+- The test console answers this PC only, unless `MPZOO_CONSOLE_LAN` is set (needs a new `mpzoo.dll`).
+- **Known problem**: a rare crash of the game while an existing fence is changed by a script thousands of times. It also happens with the mod's session off.
+
 ## 0.5.8 - crashes when building while another player acts; hour, season and weather for everybody
 
 - **New: the hour, the season and the weather chosen in the panel of the clock are the same for everybody.** The clock of the

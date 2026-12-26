@@ -2,7 +2,7 @@
 of the game's staff / research functions, linked by a fake network. It checks the module's own logic (keys, messages,
 no echo, refusals); it says nothing about how the real game functions behave.
   python offline_test.py"""
-import os, sys
+import os, re, sys
 import lupa
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOCK = r'''
@@ -157,17 +157,33 @@ H.eval('function(e) %s:CancelResearch(e) end' % RS)(E(H, 's3')); pump(); check('
 e = H.eval('MPZ.Hire')('Keeper', 42); w = pump()
 check('embauche hote : message HIRE avec cle h1', w and w[0].startswith('STAFF|HIRE|h1|Keeper|42.000,0.000,2.000') and w[1].startswith('OK|STAFF|HIRE|h1'), str(w))
 check('embauche : nouvel employe des deux cotes', 'h1:Keeper' in same('embauche hote : listes identiques'))
-G.eval('MPZ.Hire')('Vet', 43); w = pump(); check('embauche invite : cle g1', 'g1:Vet' in same('embauche invite : listes identiques'), str(w[:1]))
+G.eval('MPZ.Hire')('Vet', 43); w = pump(); check('embauche invite : cle g<tag>-1', re.search(r'g\w+-1:Vet', same('embauche invite : listes identiques')) is not None, str(w[:1]))
+KV = G.eval('(function() for k in pairs(MPZ.StaffSync.tByKey) do if k:match("^g%w+%-1$") then return k end end end)()')
 G.eval('function(e) %s:SetSalary(e, 1700) end' % ST)(E(G, 'h1')); pump(); check('action sur un employe embauche par l\'autre', 'h1:Keeper:pay=1700' in same('salaire du nouvel employe'))
-H.eval('function(e) local W = api.world.GetWorldAPIs() W.staff:SetStaffMemberSuspended(e, true) W.transform:SetPosition(e, require("Vector3"):new(9, 8, 7)) W.staff:SetStaffMemberSuspended(e, false) end')(E(H, 'g1')); w = pump()
+H.eval('function(e) local W = api.world.GetWorldAPIs() W.staff:SetStaffMemberSuspended(e, true) W.transform:SetPosition(e, require("Vector3"):new(9, 8, 7)) W.staff:SetStaffMemberSuspended(e, false) end')(E(H, KV)); w = pump()
 check('deplacement : LIFT puis MOVE', [x.split('|')[1] for x in w if x.startswith('STAFF|')] == ['LIFT', 'MOVE'], str(w))
-check('deplacement applique', G.eval('MPZ.StaffSync.Pos("g1")') == '9.000,8.000,7.000', G.eval('MPZ.StaffSync.Pos("g1")'))
+check('deplacement applique', G.eval('MPZ.StaffSync.Pos("%s")' % KV) == '9.000,8.000,7.000', G.eval('MPZ.StaffSync.Pos("%s")' % KV))
 r = G.eval('MPZ.Deliver')('STAFF|CALL|staff|SetSalary|s99|n5'); check('employe inconnu : refuse', r.startswith('REFUSED|'), r)
 r = G.eval('MPZ.Deliver')('STAFF|CALL|staff|GetAllStaffEntities|s1|'); check('fonction hors liste : refusee', r.startswith('REFUSED|'), r)
 r = G.eval('MPZ.Deliver')('STAFF|HIRE|h1|Keeper|1,2,3|z'); check('cle deja prise : refusee', r.startswith('REFUSED|'), r)
 H.eval('function(e) %s:SetVendorSingleAssignmentFacilityPartID(e, 3) end' % ST)(E(H, 's1')); w = pump()
 check('boutique attitree : signalee, pas envoyee', w == [] and any('NOT SENT' in x for x in H.eval('MPZ.tLogs').values()), str(w))
 bad = [x for x in REPLIES if not x.startswith('OK|')]; check('aucune erreur dans les reponses normales', not bad, str(bad))
+# the host's list puts a guest's staff right without a load (26/12/2026: a load every two and a half minutes after somebody was hired)
+def who(): r = G.eval('MPZ.Deliver')(H.eval('MPZ.Coop.H.STAFFQ()')); return r, H.eval('MPZ.StaffSync.List()') == G.eval('MPZ.StaffSync.List()'), (H.eval('MPZ.StaffSync.List()'), G.eval('MPZ.StaffSync.List()'))
+r, same_, d = who(); check('liste de l\'hote : rien a changer quand tout est pareil', same_ and r == 'OK|STAFFA|0|0|0|0', (r, d))
+G.execute('local M = MPZ.StaffSync local a, b = M.tByKey.s1, M.tByKey.s2 M.tByKey.s1, M.tByKey.s2, M.tKeyOf[a], M.tKeyOf[b] = b, a, "s2", "s1" local h = M.tByKey.h1 M.tByKey.h1, M.tByKey.s77, M.tKeyOf[h] = nil, h, "s77"')
+r, same_, d = who(); check('noms echanges ou inconnus : redonnes, personne n\'est embauche ni renvoye', same_ and r == 'OK|STAFFA|3|0|0|0', (r, d))
+G.execute('local M = MPZ.StaffSync local e = M.tByKey.h1 MPZ.Mock.tE[e] = nil M.tByKey.h1, M.tKeyOf[e] = nil, nil'); c0 = G.eval('MPZ.Mock.Cash()')
+r, same_, d = who(); check('un employe manquant est embauche, sans rien envoyer ni payer', same_ and r == 'OK|STAFFA|0|1|0|0' and G.eval('#MPZ.tOut') == 0 and G.eval('MPZ.Mock.Cash()') == c0, (r, d))
+G.eval('MPZ.Hire')('Janitor', 60); G.execute('MPZ.tOut = {}'); r, _, d = who()
+check('un employe de trop s\'en va', r == 'OK|STAFFA|0|0|1|0' and G.eval('MPZ.StaffSync.Roster()') == H.eval('MPZ.StaffSync.Roster()'), (r, d))
+r, _, d = who(); check('... une seule fois', r == 'OK|STAFFA|0|0|0|0', (r, d))
+H.execute('''local W = api.world.GetWorldAPIs() local V, fOld, fSp = require("Vector3"), W.transform.SetPosition, api.task.Spawn LATER = {} api.task.Spawn = function(f) LATER[#LATER + 1] = coroutine.create(f) return #LATER end
+  W.transform.SetPosition = function(t, e) return fOld(t, e, V:new(0, 0, 0)) end NEWE = MPZ.Hire("Keeper", 71) W.transform.SetPosition = fOld api.task.Spawn = fSp for _ = 1, 3 do coroutine.resume(LATER[1]) end''')
+w = pump(); H.execute('api.world.GetWorldAPIs().transform:SetPosition(NEWE, require("Vector3"):new(71, 0, 2)) coroutine.resume(LATER[1])'); w2 = pump()
+check('embauche pas encore a sa place : annoncee une fois en place', w == [] and w2 and w2[0].startswith('STAFF|HIRE|') and '|71.000,0.000,2.000|' in w2[0], (w, w2))
+r = H.eval('MPZ.Deliver')('STAFFA|x'); check('l\'hote ne prend la liste de personne', r.startswith('REFUSED|'), r)
 H.eval('MPZ.StaffSync.Uninstall()'); H.eval('function(e) %s:SetSalary(e, 1) end' % ST)(E(H, 's1')); check('apres retrait : plus rien n\'est envoye', pump() == [])
 # animals
 check('animaux : module charge', H.eval('MPZ.sAnimalLoad') == 'animalsync ready')

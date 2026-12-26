@@ -57,6 +57,8 @@ WHAT IS SHARED
 --------------
   - Building: objects, buildings, blueprints, paths, barriers, terrain, deletion, undo/redo.
   - Time: pause, speed, date, season, weather.
+  - Gates, windows, pillars and nets of the barriers. Rides: opening, test, price, trains,
+    speed, colours.
   - Money, conservation credits, loans.
   - Objects: colours, text of signs, lights, shop fronts.
   - Guided tours, marketing, opening hours, names, sandbox options.
@@ -65,7 +67,7 @@ WHAT IS SHARED
   - Settings: prices, open/closed, heaters, food, contraception, and so on.
   - Animals: positions, names, selling, release, quarantine. Births, deaths and diseases are
     decided by the host's game.
-  - Anything else that is built (rails, gates, roof pillars...): the builder's zoo is sent to
+  - Anything else that is built (rails, park zones, wild territories...): the builder's zoo is sent to
     everybody once they are done (about 25 s).
   - Zoo rating and reputation, target number of guests.
 The mod keeps checking that both zoos are identical. When it sees a difference (a birth on the host,
@@ -75,7 +77,8 @@ a few seconds: this is normal.
 KNOWN LIMITS
 ------------
   - Up to 9 players: one host and 8 guests. Every guest talks to the host, which passes the
-    actions on. When a player joins during a game, every guest receives the host's zoo again.
+    actions on. When a player joins during a game, that player alone loads the
+    host's zoo; the others wait paused and keep theirs.
   - Guests (visitors) are simulated by each game: their number follows the same target, but they are
     not the same people at the same place.
   - The hub (animal market, storage, research) is open to every player. While a player is there the

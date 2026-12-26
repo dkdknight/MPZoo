@@ -8,6 +8,8 @@
 if MPZ.AnimalSync and MPZ.AnimalSync.Uninstall then pcall(MPZ.AnimalSync.Uninstall) end
 local W = api.world.GetWorldAPIs()
 local A = W.animals
+-- (an animal made here in place of the host's goes by the host's GUID, driftsync.lua)
+local function guidOf(id) local g = A:EntityIDToAnimalGUID(id) return g ~= nil and MPZ.tTwin and MPZ.tTwin[tostring(g)] or g end
 local Vector3 = require("Vector3")
 local M = { tPrev = {}, nSent = 0, nRecv = 0, nNotSent = 0 }
 MPZ.AnimalSync = M
@@ -57,6 +59,11 @@ local function wrap(sApi, sFn, fnAfter, bBefore)
       if ok then sMsg = r else L("record error " .. sFn .. " " .. tostring(r)) end
     end
     local tR = table.pack(prev(self, ...))
+    -- (which animals are being carried to a habitat: the zoo is not shared before they are in it, see link.lua. One sold or sent away is not waited for)
+    if not bApply and sApi == "animals" and MPZ.Link and MPZ.Link.Took and (tCalls.animals[sFn] == "et" or sFn == "InstantlySellAnimal" or sFn == "ReleaseAnimalIntoWild" or sFn == "RehomeAnimal" or sFn == "AttemptToSendToTradeCentre" or sFn == "RequestTransportToQuarantine") then
+      local g = sMsg and sMsg:match("^ANIMAL|[^|]*|[^|]*|([^|]*)")
+      if g and not (MPZ.IsTwin and MPZ.IsTwin(g)) then pcall(MPZ.Link.Took, g, tCalls.animals[sFn] == "et" and tR[1] ~= false) end
+    end
     if sMsg then
       M.nSent = M.nSent + 1
       L("send " .. sMsg .. " -> " .. tostring(MPZ.Coop.N.send(sMsg)) .. " result=" .. tostring(tR[1]))
@@ -68,8 +75,13 @@ for sApi, t in pairs(tCalls) do
   for sFn, sKind in pairs(t) do
     wrap(sApi, sFn, function(n, x, ...)
       local g = x
-      if sKind == "e" or sKind == "et" then g = A:EntityIDToAnimalGUID(x) end
+      if sKind == "e" or sKind == "et" then g = guidOf(x) end
       if sKind == "x" then g = W.exhibits:ExhibitAnimalEntityIDToUID(x) end
+      -- (an exhibit animal goes by the name the host knows it by, exhibit.lua)
+      if sApi == "exhibits" and MPZ.Exhibit and g ~= nil then
+        if tostring(g) ~= "" then g = MPZ.Exhibit.Name(g) end
+        if sFn == "AttemptToSendToTradeCentre" then MPZ.Exhibit.Store(g) end
+      end
       if sKind == "c" then g = "-" end
       if g ~= nil and tostring(g) == "" then g = nil end   -- (no animal at all)
       if g == nil then M.nNotSent = M.nNotSent + 1 L("NOT SENT " .. sFn .. ": no guid for " .. tostring(x)) return nil end
@@ -81,6 +93,8 @@ for sApi, t in pairs(tCalls) do
           local sKey = MPZ.SetSync and MPZ.SetSync.Key and MPZ.SetSync.Key(v)
           if not sKey then M.nNotSent = M.nNotSent + 1 L("NOT SENT " .. sFn .. ": destination " .. tostring(v) .. " has no key") return nil end
           s = "k" .. sKey
+          local okN, sName = pcall(function() return api.ui2.GetEntityName(v) end)
+          L(tostring(g):sub(1, 8) .. " is sent to " .. tostring(okN and sName) .. " (" .. sKey .. ")")
         else s = enc(v) end
         if not s then M.nNotSent = M.nNotSent + 1 L("NOT SENT " .. sFn .. ": argument " .. i .. " is a " .. type((select(i, ...)))) return nil end
         a[i] = s
@@ -111,11 +125,15 @@ MPZ.Coop.H.ANIMAL = function(a)
     x = nil
     -- the GUID travels as text; find the animal whose GUID reads the same
     for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do
-      if tostring(A:EntityIDToAnimalGUID(id)) == sGuid then x = id break end
+      if tostring(guidOf(id)) == sGuid then x = id break end
     end
     if not x then return "REFUSED|ANIMAL|" .. sFn .. "|unknown animal " .. tostring(sGuid) end
   end
+  local E = sApi == "exhibits" and MPZ.Exhibit
+  if E and sFn == "AttemptToSendToTradeCentre" then E.Store(sGuid) end
   if sApi == "exhibits" and tonumber(x) then x = tonumber(x) end   -- (a number in the game)
+  -- (as this game knows it: in an exhibit, in storage, or dead)
+  if E then local uid = E.Here(sGuid) if uid == nil then uid = E.Stored(sGuid) end if uid == nil then uid = E.Back(sGuid) end if uid ~= nil then x = uid end end
   if sKind == "m" or sKind == "c" then
     M.nMem = (M.nMem or 0) + 1
     local nMine = M.nMem
@@ -136,7 +154,7 @@ MPZ.Coop.H.ANIMAL = function(a)
     if sApi == "animals" then   -- the GUID travels as text: the game's own value is found in its list of dead animals
       x = nil
       local okL, tL = pcall(A.GetDeadAnimalGUIDsForUI, A, M.sMemSort, true, {})
-      if okL and type(tL) == "table" then for _, g in pairs(tL) do if tostring(g) == sGuid then x = g break end end end
+      if okL and type(tL) == "table" then for _, g in pairs(tL) do if (MPZ.tTwin and MPZ.tTwin[tostring(g)] or tostring(g)) == sGuid then x = g break end end end
       if x == nil then return "REFUSED|ANIMAL|" .. sFn .. "|unknown dead animal " .. tostring(sGuid) end
     else
       local okD, bIs = pcall(W.exhibits.AnimalDataExists, W.exhibits, x)
@@ -149,7 +167,10 @@ MPZ.Coop.H.ANIMAL = function(a)
     local okD, bIs = pcall(W.exhibits.AnimalDataExists, W.exhibits, x)
     if okD and not bIs then return "REFUSED|ANIMAL|" .. sFn .. "|unknown animal " .. tostring(sGuid) end
   end
-  if sKind == "x" then
+  if sKind == "x" and E then
+    x = select(2, E.Here(sGuid))
+    if not x then return "REFUSED|ANIMAL|" .. sFn .. "|unknown animal " .. tostring(sGuid) end
+  elseif sKind == "x" then
     local bHere = false
     for _, e in pairs(W.facilities:GetAllExhibitEntityIDs() or {}) do for _, u in pairs(W.exhibits:GetAnimalsInExhibit(e) or {}) do if (type(u) == "table" and tostring(W.exhibits:ExhibitAnimalEntityIDToUID(u.nEntityID)) or tostring(u)) == sGuid then bHere = true end end end   -- (the game lists tables { nEntityID, ... })
     x = bHere and W.exhibits:ExhibitAnimalUIDToEntityID(x) or nil
@@ -157,6 +178,8 @@ MPZ.Coop.H.ANIMAL = function(a)
   end
   local t, n = {}, 0
   if a[5] and a[5] ~= "" then for part in (a[5] .. "~"):gmatch("(.-)~") do n = n + 1 t[n] = dec(part) end end
+  -- a destination this game does not have must not reach it: it was called with nothing instead
+  if sKind == "et" and t[1] == nil then return "REFUSED|ANIMAL|" .. sFn .. "|no destination " .. tostring(a[5]):sub(1, 60) end
   -- boxing and carrying are reserved first, as the game's own screens do; two players on the same animal: the second is refused
   if sFn == "BoxAnimal" or sFn == "UnboxAnimal" or sKind == "et" or sFn == "AttemptRequestToTransportAnimalToPosition" then
     local okC, bMine = pcall(A.ClaimBoxing, A, x)
@@ -171,7 +194,7 @@ end
 -- for the tests: the GUIDs of the animals in the habitats, sorted
 M.List = function()
   local r = {}
-  for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do r[#r + 1] = tostring(A:EntityIDToAnimalGUID(id)) end
+  for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do r[#r + 1] = tostring(guidOf(id)) end
   table.sort(r)
   return #r .. ":" .. table.concat(r, ",")
 end

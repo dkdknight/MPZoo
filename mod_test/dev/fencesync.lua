@@ -40,10 +40,17 @@ local function panelsOf(h, r, seen)
 end
 local function panels() local r, seen = {}, {} for _, h in ipairs(W.habitat:GetHabitats() or {}) do panelsOf(h, r, seen) end return r end
 M.Panels, M.SetProp = panels, setProp
+-- Nothing is read from a fence, or set on it, while a change is shown or being made (a tool in hand is enough): a panel being replaced is half
+-- gone, and this went through every panel of the zoo every ten seconds.
+M.Still = function()
+  local ok, b = pcall(function() return not (api.undo.IsPreviewingChangeList() or api.undo.IsBusy() or MPZ.Coop.bBusy) end)
+  return not ok or b
+end
 -- fnYield: called between two habitats, true to give up
 M.Frame = function(fnYield)
   local r, tDone = {}, {}
   for _, h in ipairs(W.habitat:GetHabitats() or {}) do
+    if fnYield and not M.Still() then return nil end
     local bStill = false
     for _, x in ipairs(fnYield and W.habitat:GetHabitats() or {}) do if x == h then bStill = true end end   -- it may have been removed meanwhile
     if bStill or not fnYield then
@@ -79,7 +86,7 @@ local function here()
 end
 MPZ.Coop.H.FENCES = function(a)
   if not MPZ.sCoopPeer then return "REFUSED|FENCES|host" end
-  if type(fnSet) ~= "function" then return "OK|FENCES" end
+  if type(fnSet) ~= "function" or not M.Still() then return "OK|FENCES" end   -- (told again within 30 s)
   M.nRecv = M.nRecv + 1
   local tHost = {}
   for sA, sB, n in (a[2] or ""):gmatch("([^>;]+)>([^=;]+)=([%d%.]+)") do
@@ -116,7 +123,7 @@ if not MPZ.sCoopPeer then
     local tNext, tFull, sLast = 0, 0, nil
     while MPZ.nFenceGen == nGen do
       local t = api.time.GetTotalTimeUnscaled()
-      if t >= tNext and not MPZ.bFrozen then
+      if t >= tNext and not MPZ.bFrozen and M.Still() then
         tNext = t + (M.nPeriod or 10)
         local bEnd
         local ok, s = pcall(M.Frame, function() bEnd = api.task.YieldFrame() or MPZ.nFenceGen ~= nGen return bEnd end)

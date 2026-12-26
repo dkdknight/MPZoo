@@ -4,7 +4,8 @@
 --   STAFF|LIFT|key              a staff member picked up to be moved
 --   STAFF|MOVE|key|x,y,z        ... and put down
 -- A staff member is named by a key that is the same in both games, never by its entity id:
---   "s<staff id>" for those of the save (staff:GetStaffID), "h<n>" / "g<n>" for those hired by the host / the guest in this session.
+--   "s<staff id>" for those of the save (staff:GetStaffID), "h<n>" / "g<tag>-<n>" for those hired by the host / a guest in this session.
+--   STAFF|KEYS|id=key;...       the host, to a guest that loads the zoo while the session goes on: the names given since it started
 -- WRITTEN WITH THE GAME CLOSED (20/12/2026): nothing here has run yet. To check on the first run:
 --   1. MPZ.StaffSync.Roster() gives the same text on both PCs (i.e. GetStaffID is the same in both games);
 --   2. the calls made from the research screen (another world, the "hub") still go through the wrappers below.
@@ -12,7 +13,7 @@ if MPZ.StaffSync and MPZ.StaffSync.Uninstall then pcall(MPZ.StaffSync.Uninstall)
 local W = api.world.GetWorldAPIs()
 local S, R, T = W.staff, W.research, W.transform
 local Vector3 = require("Vector3")
-local M = { tByKey = {}, tKeyOf = {}, tPrev = {}, nSent = 0, nRecv = 0, nHired = 0, nNotSent = 0, tLog = {} }
+local M = { tByKey = {}, tKeyOf = {}, tPrev = {}, nSent = 0, nRecv = 0, nHired = 0, nNotSent = 0, tLog = {}, tLate = {} }
 MPZ.StaffSync = M
 local tApi = { staff = S, research = R }
 local bApply = false   -- true while a call of the peer is being applied here (so it is not sent back)
@@ -51,7 +52,23 @@ local function scan()
 end
 M.Scan = scan
 local nHireSeq = 0
-local function newKey() nHireSeq = nHireSeq + 1 return (MPZ.sCoopPeer and "g" or "h") .. nHireSeq end
+-- each guest has a tag of its own: with two guests, both called their first employee "g1", and the second one was refused everywhere
+local function tag()
+  local h, s = 0, tostring(MPZ.Lobby and MPZ.Lobby.Name and MPZ.Lobby.Name() or "") .. tostring(api.time.GetTotalTimeUnscaled())
+  for i = 1, #s do h = (h * 31 + s:byte(i)) % 1679616 end
+  return string.format("%x", h)
+end
+local sPrefix = MPZ.sCoopPeer and ("g" .. tag() .. "-") or "h"
+local function newKey() nHireSeq = nHireSeq + 1 return sPrefix .. nHireSeq end
+-- host: the staff whose name is not the one a game gives when it loads the zoo now
+M.KeysText = function()
+  local r = {}
+  for _, e in ipairs(S:GetAllStaffEntities() or {}) do
+    local id, sKey = try(function() return S:GetStaffID(e) end), M.tKeyOf[e]
+    if id ~= nil and sKey and sKey ~= "s" .. tostring(id) then r[#r + 1] = tostring(id) .. "=" .. sKey end
+  end
+  return table.concat(r, ";")
+end
 
 -- ---------------------------------------------------------------- values in a message
 local function enc(v)
@@ -116,6 +133,16 @@ end
 for sApi, t in pairs(tWatch) do
   for _, sFn in ipairs(t) do
     wrap(sApi, sFn, function(n, ...)
+      if sFn == "SetVendorSingleAssignmentFacilityPartID" then
+        -- the shop is told by its part, which every game knows by its own number:  VENDOR|key|part (0: any shop)
+        local e, id = ...
+        local sKey = M.tKeyOf[e]
+        if sKey and MPZ.Coop.Out and (type(id) ~= "number" or id == 0 or MPZ.Coop.Exists(id)) then
+          M.nSent = M.nSent + 1
+          MPZ.Coop.Out("VENDOR|" .. sKey .. "|" .. (type(id) == "number" and id ~= 0 and MPZ.Coop.Pid(id) or tostring(id == 0 and 0 or "nil")))
+          return
+        end
+      end
       local a = {}
       for i = 1, n do a[i] = tostring((select(i, ...))) end
       M.nNotSent = M.nNotSent + 1
@@ -130,11 +157,21 @@ wrap("staff", "SetStaffMemberSuspended", function(n, e, bSusp)
     if sKey then send("STAFF|LIFT|" .. sKey) end   -- a preview being created has no key: nothing to say
     return
   end
+  if sKey and M.tLate[sKey] then return end   -- (told in a moment, with the place it has then)
   if sKey then send("STAFF|MOVE|" .. sKey .. "|" .. pos(e)) return end
   sKey = newKey()
   register(sKey, e)
   M.nHired = M.nHired + 1
-  send("STAFF|HIRE|" .. sKey .. "|" .. staffType(e) .. "|" .. pos(e) .. "|" .. (enc(try(function() return S:GetStaffRawName(e) end)) or "z"))
+  local function tell() send("STAFF|HIRE|" .. sKey .. "|" .. staffType(e) .. "|" .. pos(e) .. "|" .. (enc(try(function() return S:GetStaffRawName(e) end)) or "z")) end
+  -- One just made has no place yet for some frames (real game, 26/12/2026: the first one hired was told at 0,0,0, the middle of the map).
+  if pos(e) ~= "0.000,0.000,0.000" then tell() return end
+  M.tLate[sKey] = true
+  MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+    local n = 0
+    while n < 300 and MPZ.StaffSync == M and M.tByKey[sKey] == e and try(function() return pos(e) end) == "0.000,0.000,0.000" do n = n + 1 if api.task.YieldFrame() then return end end
+    M.tLate[sKey] = nil
+    if MPZ.StaffSync == M and M.tByKey[sKey] == e then tell() end
+  end)
 end)
 
 -- ---------------------------------------------------------------- applying the peer's calls
@@ -164,6 +201,97 @@ A.CALL = function(a)
   if not ok then return "ERROR|STAFF|CALL|" .. sFn .. "|" .. tostring(err) end
   return "OK|STAFF|CALL|" .. sFn .. "|" .. sKey
 end
+A.KEYS = function(a)
+  if not MPZ.sCoopPeer then return "REFUSED|STAFF|KEYS|host" end
+  local t, n = {}, 0
+  for id, sKey in tostring(a[3]):gmatch("([^=;]+)=([^=;]+)") do
+    local e = M.tByKey["s" .. id]
+    if e then t[sKey] = e M.tByKey["s" .. id] = nil n = n + 1 else L("no staff " .. id .. " here for the host's " .. sKey) end
+  end
+  for sKey, e in pairs(t) do register(sKey, e) end   -- (all taken away first: a name may have belonged to another)
+  return "OK|STAFF|KEYS|" .. n
+end
+-- The host's staff as it is, to a guest whose own list differs (driftsync.lua):  STAFFQ -> STAFFA|key~type~x,y,z~name~gone~salary;...
+-- A difference used to be put right by loading the whole zoo, which did not cure it: the same load again every two and a half minutes
+-- after somebody was hired (26/12/2026). Names are given again, who is missing is hired, who is one too many leaves.
+local function gone(e) return try(function() return S:WasStaffMemberFired(e) end) == true or try(function() return S:HasStaffMemberQuit(e) end) == true end
+M.Gone = gone
+local function flat(s) return (tostring(s):gsub("[|~;]", "/")) end
+M.List = function()
+  local r = {}
+  for sKey, e in pairs(M.tByKey) do
+    if try(function() return S:GetStaffMemberType(e) end) ~= nil then
+      local sPos = try(pos, e)
+      if sPos then r[#r + 1] = sKey .. "~" .. staffType(e) .. "~" .. sPos .. "~" .. flat(enc(try(function() return S:GetStaffRawName(e) end)) or "z") .. "~" .. (gone(e) and "1" or "0") .. "~" .. string.format("%.9g", try(function() return num(S:GetSalary(e)) end) or 0) end
+    end
+  end
+  table.sort(r)
+  return table.concat(r, ";")
+end
+MPZ.Coop.H.STAFFQ = function() if MPZ.sCoopPeer then return "REFUSED|STAFFQ|guest" end return "STAFFA|" .. M.List() end
+MPZ.Coop.H.STAFFA = function(a)
+  if not MPZ.sCoopPeer then return "REFUSED|STAFFA|host" end
+  local tHost, tLeft, tPair = {}, {}, {}
+  for s in tostring(a[2] or ""):gmatch("[^;]+") do
+    local sKey, sType, sPos, sName, sGone, sPay = s:match("^(.-)~(.-)~(.-)~(.-)~(%d)~(.*)$")
+    if sKey then tHost[#tHost + 1] = { k = sKey, t = sType, p = sPos, n = sName, g = sGone == "1", pay = tonumber(sPay) } end
+  end
+  -- (only those that have a name here: an employee this player holds in hand has none yet)
+  for sKey, e in pairs(M.tByKey) do
+    if try(function() return S:GetStaffMemberType(e) end) ~= nil then
+      local v = try(function() return T:CalculateWorldTransform(e):Pos() end)
+      tLeft[#tLeft + 1] = { e = e, k = sKey, t = staffType(e), v = v, n = flat(enc(try(function() return S:GetStaffRawName(e) end)) or "z"), g = gone(e) }
+    end
+  end
+  table.sort(tLeft, function(x, y) return x.k < y.k end)
+  -- the same person: by the mod's name and the game's, by the game's name alone, by the mod's alone, then the nearest of the same trade
+  local function pair(fSame)
+    for _, h in ipairs(tHost) do
+      if not tPair[h] then
+        local iBest, nBest
+        for i, m in ipairs(tLeft) do
+          local n = m.t == h.t and fSame(h, m)
+          if n and (not nBest or n < nBest) then iBest, nBest = i, n end
+        end
+        if iBest then tPair[h] = table.remove(tLeft, iBest) end
+      end
+    end
+  end
+  pair(function(h, m) return h.k == m.k and h.n == m.n and 0 end)
+  pair(function(h, m) return h.n ~= "z" and h.n == m.n and h.g == m.g and 0 end)
+  pair(function(h, m) return h.k == m.k and 0 end)
+  pair(function(h, m)
+    if h.g ~= m.g or not m.v then return nil end
+    local v = pv(h.p)
+    return (v:GetX() - m.v:GetX()) ^ 2 + (v:GetZ() - m.v:GetZ()) ^ 2
+  end)
+  local nName, nNew, nLeft, nState = 0, 0, 0, 0
+  for h, m in pairs(tPair) do if h.k ~= m.k and M.tByKey[m.k] == m.e then M.tByKey[m.k] = nil nName = nName + 1 L("the host calls " .. m.k .. " " .. h.k .. " (" .. h.t .. ")") end end
+  for h, m in pairs(tPair) do register(h.k, m.e) end
+  for h, m in pairs(tPair) do
+    if h.g ~= m.g then
+      nState = nState + 1
+      apply(function() M.tPrev[h.g and "staff:FireStaffMember" or "staff:RehireStaffMember"](S, m.e) end)
+    end
+  end
+  for _, m in ipairs(tLeft) do
+    if M.tByKey[m.k] == m.e then M.tByKey[m.k] = nil end
+    M.tKeyOf[m.e] = nil
+    if not m.g then nLeft = nLeft + 1 apply(function() M.tPrev["staff:FireStaffMember"](S, m.e) end) end
+  end
+  for _, h in ipairs(tHost) do
+    if not tPair[h] and not h.g and not M.tByKey[h.k] then
+      nNew = nNew + 1
+      L("missing here: " .. A.HIRE({ "STAFF", "HIRE", h.k, h.t, h.p, h.n }))
+    end
+  end
+  for _, h in ipairs(tHost) do
+    local e = M.tByKey[h.k]
+    if e and not h.g and h.pay and h.pay > 0 and try(function() return num(S:GetSalary(e)) end) ~= h.pay then apply(function() M.tPrev["staff:SetSalary"](S, e, h.pay) end) end
+  end
+  L(string.format("put right with the host's list: %d named again, %d hired, %d left, %d fired or taken back", nName, nNew, nLeft, nState))
+  return "OK|STAFFA|" .. nName .. "|" .. nNew .. "|" .. nLeft .. "|" .. nState
+end
 A.HIRE = function(a)
   local sKey, sType, v = a[3], a[4], pv(a[5])
   if M.tByKey[sKey] then return "REFUSED|STAFF|HIRE|" .. sKey .. "|key already used" end
@@ -177,8 +305,12 @@ A.HIRE = function(a)
     if nFrames > 900 then pcall(api.entity.DestroyEntity, e) return "ERROR|STAFF|HIRE|" .. sKey .. "|never created" end
     coroutine.yield()
   end
+  -- (in the game's tool this preview is carried about for a while before it is put down: never made, moved and set to work in one frame)
+  for _ = 1, 20 do coroutine.yield() end
+  local okT, errT = apply(function() T:SetPosition(e, v) end)
+  if not okT then pcall(api.entity.DestroyEntity, e) return "ERROR|STAFF|HIRE|" .. sKey .. "|" .. tostring(errT) end
+  for _ = 1, 5 do coroutine.yield() end
   local ok, err = apply(function()
-    T:SetPosition(e, v)
     M.tPrev["staff:SetStaffMemberSuspended"](S, e, false)
     S:IncreasePriorityOfNearestApplicableJobInRange(e)
   end)
@@ -188,6 +320,14 @@ A.HIRE = function(a)
   local sName = a[6] and dec(a[6])
   if M.bHireName ~= false and type(sName) == "string" and sName ~= "" then apply(function() M.tPrev["staff:SetStaffUIName"](S, e, sName) end) end
   return "OK|STAFF|HIRE|" .. sKey .. "|" .. tostring(e) .. "|" .. nFrames
+end
+MPZ.Coop.H.VENDOR = function(a)
+  local e, id = M.tByKey[a[2]], tonumber(a[3])
+  local prev = M.tPrev["staff:SetVendorSingleAssignmentFacilityPartID"]
+  if not e or not prev then return "REFUSED|VENDOR|unknown staff " .. tostring(a[2]) end
+  if id and id ~= 0 and not MPZ.Coop.Exists(id) then return "REFUSED|VENDOR|no such shop" end
+  local ok, err = apply(function() prev(S, e, id) end)
+  return (ok and "OK" or "ERROR") .. "|VENDOR|" .. a[2] .. (ok and "" or "|" .. tostring(err))
 end
 A.LIFT = function(a)
   local e = M.tByKey[a[3]]
@@ -251,7 +391,7 @@ M.Uninstall = function()
     local sApi, sFn = sName:match("([^:]+):(.+)")
     rawset(tApi[sApi], sFn, prev)
   end
-  MPZ.Coop.H.STAFF = nil
+  MPZ.Coop.H.STAFF, MPZ.Coop.H.VENDOR, MPZ.Coop.H.STAFFQ, MPZ.Coop.H.STAFFA = nil, nil, nil, nil
 end
 local nAll, nNew = scan()
 return "staffsync ready, staff=" .. nAll

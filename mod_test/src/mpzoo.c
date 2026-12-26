@@ -40,6 +40,9 @@ static HANDLE open_utf8(const char* p, int write) {
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID p) {
     if (r == DLL_PROCESS_ATTACH) {
+        // The library stays loaded until the game's process is gone. Lua unloads what it loaded when the game closes, while the interface's
+        // thread still calls js_completed at the end of each script: that call went nowhere, and the game never closed (black screen).
+        { HMODULE self; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)DllMain, &self); }
         wchar_t w[MAX_PATH]; GetModuleFileNameW(h, w, MAX_PATH); wchar_t* s = wcsrchr(w, L'\\'); if (s) s[1] = 0;
         wchar_t d[MAX_PATH + 16]; wcscpy(d, w); wcscat(d, L"MPZoo\\");
         DWORD a = GetFileAttributesW(d);
@@ -143,7 +146,8 @@ static int g_conPort; static HANDLE g_conThread;
 static int rd(SOCKET s, char* b, int n) { int g = 0; while (g < n) { int k = recv(s, b + g, n - g, 0); if (k <= 0) return 0; g += k; } return 1; }
 static DWORD WINAPI con_thread(LPVOID x) {
     SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_port = htons((u_short)g_conPort); a.sin_addr.s_addr = htonl(INADDR_ANY);
+    struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_port = htons((u_short)g_conPort);
+    a.sin_addr.s_addr = htonl(GetEnvironmentVariableA("MPZOO_CONSOLE_LAN", NULL, 0) ? INADDR_ANY : INADDR_LOOPBACK);   // (from another PC: only when asked for)
     if (ls == INVALID_SOCKET || bind(ls, (struct sockaddr*)&a, sizeof a) || listen(ls, 2)) return 0;
     static char buf[1 << 20]; char tok[128], want[128], pOut[MAX_PATH * 3], pCmd[MAX_PATH * 3], pTmp[MAX_PATH * 3], pTok[MAX_PATH * 3];
     path(pOut, "out.log"); path(pCmd, "cmd.lua"); path(pTmp, "cmd.net.tmp"); path(pTok, "token.txt");

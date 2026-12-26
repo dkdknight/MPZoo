@@ -77,4 +77,12 @@ L.execute('MPZ.Menu.OnPage("hello") MPZ.Menu.OnPage("card") MPZ.Menu.OnMode(HUD,
 check('carte en place : la carte Bac a sable redevient celle du jeu', L.eval('ORIG') == 'sandbox' and L.eval('MPZ.Menu.bPage') is True)
 L.execute('MPZ.tConfig.name = "Zoé" MPZ.Menu.Save()')
 check('config.lua : le pseudo est garde', 'name = "Zoé"' in L.eval('WRITTEN'), L.eval('WRITTEN'))
+# Escape: the menu's own way back and the zoo's, held while the window has something to close
+L.execute('''local B = {} BACK, ZOO, CLOSES = 0, 0, true MPZ.Lobby = { Escape = function() return CLOSES end }
+  local hud = { uiHUD = { RemoveListener = function() end, AddListener_Frontend_ModeSelect = function() return 1 end }, tUIListeners = { 1 }, OnFrontend_ModeSelect = function() end, GoBack = function() BACK = BACK + 1 end }
+  package.loaded["StartScreen.Shared.BaseStartScreenMode"] = { GetCurrentMode = function() return { startScreenHUD = hud } end }
+  local E = setmetatable({}, { __index = { _HandleCancelOrSettings = function() ZOO = ZOO + 1 end } }) api.world.GetScript = function() return { escapeHandler = E } end
+  MPZ.Menu.hudHooked = nil MPZ.Menu.Hook() MPZ.Menu.HookZooEscape() MPZ.Menu.HookZooEscape()
+  hud:GoBack() E:_HandleCancelOrSettings(true, true, true, false) R1 = BACK .. ZOO E:_HandleCancelOrSettings(true, true, true, true) R1 = R1 .. ZOO CLOSES = false hud:GoBack() E:_HandleCancelOrSettings(true, true, true, false) R2 = BACK .. ZOO''')
+check('Echap : ferme la fenetre, le jeu ne recule pas ; sinon la touche est au jeu', L.eval('R1') == '001' and L.eval('R2') == '12', (L.eval('R1'), L.eval('R2')))
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

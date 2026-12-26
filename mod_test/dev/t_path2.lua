@@ -55,9 +55,7 @@ MPZ.hPath = api.task.Spawn(function()
     end
     -- the click (VolumeEditHelper.TryCommitPreview)
     M("terrain modifications on")
-    clh:BeginVolumeModificationsBlock()
     clh:SetPerformTerrainModificationsModifyVolumes(true)
-    clh:EndVolumeModificationsBlock()
     local n = 0
     b = api.undo.CanCommitPreview(pt)
     while b == nil and n < 600 do coroutine.yield() n = n + 1 b = api.undo.CanCommitPreview(pt) end
