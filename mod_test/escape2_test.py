@@ -16,7 +16,7 @@ def until(name, expr, ok, sec=40):
 lua(1, W + PAN + "for _,p in ipairs(L) do MPZ.FenceSync.SetProp(p.o,1) end return 1", 5)
 until('clotures neuves dans les deux jeux', WEAR, lambda a, b: a == b and '=' not in a)
 lua(1, W + PAN + "MPZ.FenceSync.SetProp(L[3].o,0.3) MPZ.FenceSync.SetProp(L[7].o,0.5) return 1", 5)
-until('usure de l\'hote recopiee chez l\'invite', WEAR, lambda a, b: '3=0.3' in b and '7=0.5' in b)
+until('usure de l\'hote recopiee chez l\'invite', WEAR, lambda a, b: '3=0.3' in b and re.search(r'7=0\.[5-7]', b))   # (a mechanic of the host may be mending the second one already)
 lua(2, W + PAN + "B:RepairPanel(L[3].o) return 1", 5); time.sleep(12); a, b = both(WEAR); print('   apres RepairPanel de l\'invite', a, '/', b)
 check('cloture reparee par l\'invite : reparee chez les deux', not re.search(r'\b3=', a) and not re.search(r'\b3=', b), (a, b))
 lua(2, W + PAN + "MPZ.FenceSync.SetProp(L[5].o,0.1) return 1", 5); until('usure propre a l\'invite : effacee', WEAR, lambda a, b: '5=' not in b, 60)
