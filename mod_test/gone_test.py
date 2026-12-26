@@ -43,6 +43,15 @@ check('two animals more here: the list of the host is asked for once, its zoo is
 check('... no answer after 90 s: the zoo is asked for', cmp(100 + 10 + 95) == 1)
 Q.execute('M.nListAsked = nil'); check('... answered, still different: the zoo is asked for', cmp(210) == 2)
 Q.execute('ASKED = 0 M.nListAsked = NOW'); r = [cmp(220 + i, 'other') for i in range(4)]; check('... another difference does not wait for the list', r[-1] >= 1, r)
+# a guest that only asks (its window of the visitors does, every two seconds) is not a player who builds: the watch must still see a
+# difference that lasts
+c = read('coop.lua'); N = lupa.LuaRuntime(unpack_returned_tuples=True)
+N.execute('tStats = { nSent = 0, nRecv = 0 } M = {} MPZ = { Coop = { tStats = tStats } }')
+N.execute('function got(k) local a = { k } ' + cut(c, 'tStats.nRecv = tStats.nRecv + 1', 'coFrom, coA, coBat = k, a, nil') + ' end')
+N.execute(cut(s, 'local function activity()', '\nend\n') + ' act = activity')
+def act(k): x = N.eval('act()'); N.globals().got(k); return N.eval('act()') - x
+check('a question of a guest is not an action, for the watch of the two zoos', act('GUESTQ') == 0 and act('DRIFTQ') == 0)
+check('... what a guest builds is one', act('PARTS') == 1 and act('PATH') == 1 and act('UNDO') == 1)
 # the emergency capture asked by another player
 a = read('animalsync.lua'); b = cut(a, 'if sFn == "EmergencyCaptureAnimal" then', '\n  end\n')
 E = lupa.LuaRuntime(unpack_returned_tuples=True)

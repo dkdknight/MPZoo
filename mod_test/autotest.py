@@ -149,7 +149,11 @@ else:
     a, b = both("MPZ.SetSync.State()"); print('     ' + a + ' / ' + b)
 # 5c. rating, reputation, guests (ratingsync.lua)
 time.sleep(6)   # one calculation of the game's rating manager (every 5 s)
-a, b = both("MPZ.RatingSync and MPZ.RatingSync.Read() or 'no ratingsync'"); check('reputation, note et cible de visiteurs identiques', a == b and 'rep=' in a, '%s / %s' % (a, b))
+for _ in range(4):   # (the host's numbers move: read again until what it sent has arrived)
+    a, b = both("MPZ.RatingSync and MPZ.RatingSync.Read() or 'no ratingsync'")
+    if a == b: break
+    time.sleep(3)
+check('reputation, note et cible de visiteurs identiques', a == b and 'rep=' in a, '%s / %s' % (a, b))
 a, b = both("api.world.GetWorldAPIs().guests:GetNumGuests()")
 try: check('nombre de visiteurs proche (a 10 % pres)', abs(float(a) - float(b)) <= 0.10 * max(float(a), 1), '%s / %s' % (a, b))
 except ValueError: check('nombre de visiteurs', False, '%s / %s' % (a, b))

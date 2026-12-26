@@ -4266,6 +4266,7 @@ HD.atTools(function()
             if hud then N.send_to(k, "SPEED|1|" .. tostring(hud.nTimeScaleIndex)) end
           elseif h then
             tStats.nRecv = tStats.nRecv + 1
+            if a[1] ~= "GUESTQ" and a[1] ~= "DRIFTQ" then tStats.nAct = (tStats.nAct or 0) + 1 end   -- (questions change nothing: driftsync.lua)
             coFrom, coA, coBat = k, a, nil
             a.bBat = true
             MPZ.Coop.bBusy = true

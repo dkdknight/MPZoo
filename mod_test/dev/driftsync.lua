@@ -97,7 +97,9 @@ end
 -- (tests of 23/12/2026).
 local function activity()
   local s = MPZ.Coop.tStats or {}
-  return (M.nChg or 0) + (s.nSent or 0) + (MPZ.sCoopPeer and 0 or (s.nRecv or 0))   -- (a guest's count of received messages moves all the time)
+  return (M.nChg or 0) + (s.nSent or 0) + (MPZ.sCoopPeer and 0 or (s.nAct or 0))   -- (a guest's count of received messages moves all the time)
+  -- (the questions of the guests are left out: their window of the visitors asks one every two seconds, and no difference of the
+  -- parts was ever put right any more; release test of 26/12/2026)
 end
 M.Read = function() local t = M.tMine if not t then return "nothing yet" end return t.parts .. "|" .. t.animals .. "|" .. t.staff .. "|" .. t.zones .. "|" .. tostring(t.exhibits or "-") end
 M.State = function()
