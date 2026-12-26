@@ -77,7 +77,7 @@ TESTS = {
     'planthand6': T(['plant_test.py', 'hand6'], 'session', 15, what='the zoo of the guest loaded again after the host built while the guest had a plant in hand: no preview left open, no crash'),
     'planthand2': T(['plant_test.py', 'hand2'], 'session', 15, what='a plant placed while the guest has one in hand (issue 1)'),
     'divers':    T(['divers_test.py'], 'session', 15, True, what='names, marketing, options, hours, sliders in the game'),
-    'health2':   T(['health2_test.py'], 'session', 10, True, old=True, what='diseases in the game'),
+    'health2':   T(['health2_test.py'], 'session', 10, old=True, what='diseases in the game'),
     'habitat2':  T(['habitat2_test.py'], 'session', 10, True, what='settings of a habitat: food, contraceptives, thermostat, pinned species'),
     'path2a':    T(['path2_test.py', '1', '250', '-250'], 'session', 10, what='paths laid by the host over a hill and a pit: flattened, tunnel, filled; the ground the same in both games'),
     'path2b':    T(['path2_test.py', '2', '180', '-250'], 'session', 10, what='paths laid by the guest over a hill and a pit: the ground the same in both games'),
