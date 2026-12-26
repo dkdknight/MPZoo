@@ -361,8 +361,20 @@ MPZ.Coop.H.SET = function(a)
     for _, x in pairs(W.facilities:GetAllExhibitEntityIDs() or {}) do
       for _, g in pairs(W.exhibits:GetAnimalsInExhibit(x) or {}) do if (type(g) == "table" and tostring(W.exhibits:ExhibitAnimalEntityIDToUID(g.nEntityID)) or tostring(g)) == tostring(sUid) then bHere = true end end   -- (the game lists tables { nEntityID, ... })
     end
-    -- (one kept in storage is in no exhibit yet: the game itself checks it this way before it moves it)
-    if not bHere and sFn == "TeleportExhibitAnimal" and sUid ~= nil then local okD, bIs = pcall(W.exhibits.AnimalDataExists, W.exhibits, sUid) bHere = okD and bIs == true end
+    -- (one kept in storage is in no exhibit yet; one that lives in both kinds of homes may still be a habitat animal. Alive in
+    -- either way, as the game checks before it moves one: AnimalMovementEditMode.VerifyAnimals)
+    if not bHere and sFn == "TeleportExhibitAnimal" and sUid ~= nil then
+      local okD, bIs = pcall(function() return W.exhibits:AnimalDataExists(sUid) and W.exhibits:IsAnimalUIDAlive(sUid) end)
+      bHere = okD and bIs == true
+      local e = not bHere and animalByGuid(tostring(sUid))
+      if e then
+        local okA, bA = pcall(function()
+          if not W.animals:IsAlive(e) then return false end
+          local _, bExh = W.animals:GetSpeciesPlacementOptions(W.animals:GetSpeciesFromGUID(sUid)) return bExh
+        end)
+        bHere = okA and bA == true
+      end
+    end
     if not bHere then return "REFUSED|SET|" .. sFn .. "|unknown animal " .. tostring(sUid) end
   end
   if sKind == "c" then t[2] = animalByGuid(t[2]) if not t[2] then return "REFUSED|SET|" .. sFn .. "|unknown animal" end end

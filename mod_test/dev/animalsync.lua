@@ -106,21 +106,21 @@ end
 -- Runs in the coroutine of the message.
 M.FromExhibit = function(sGuid)
   local X, F = W.exhibits, W.facilities
-  local okD, bIs = pcall(X.AnimalDataExists, X, sGuid)
+  local okD, bIs = pcall(function() return X:AnimalDataExists(sGuid) and X:IsAnimalUIDAlive(sGuid) end)
   if not okD or bIs ~= true then return nil end
   local okS, bHab, bExh = pcall(function() return A:GetSpeciesPlacementOptions(A:GetSpeciesFromGUID(sGuid)) end)
   if not okS or not bHab or not bExh then return nil end
   local nSess = MPZ.nSess
   local tok = api.entity.CreateRequestCompletionToken()
   local ok, id = pcall(F.CreateAnimalInTradeCentreFromGUID, F, sGuid, tok)
-  local n = 0
-  while not api.entity.HaveRequestsCompleted(tok) and n < 600 do
+  local n, bDone = 0, api.entity.HaveRequestsCompleted(tok)
+  while not bDone and n < 600 do
     n = n + 1
     if coroutine.yield() or M.bStopped or MPZ.nSess ~= nSess then return nil end
+    bDone = api.entity.HaveRequestsCompleted(tok)
   end
+  if not bDone then L("exhibit animal " .. tostring(sGuid) .. ": the habitat animal is not ready") return nil end
   if not ok or not id or id == 0 then L("exhibit animal " .. tostring(sGuid) .. " not made a habitat animal: " .. tostring(id)) return nil end
-  -- (it left its exhibit for the storage just before, by a message of its own; taken out here otherwise)
-  if X:ExhibitAnimalUIDToEntityID(sGuid) then pcall(X.TryDestroyExhibitAnimalEntity, X, sGuid) end
   return id
 end
 MPZ.Coop.H.ANIMAL = function(a)
@@ -129,14 +129,20 @@ MPZ.Coop.H.ANIMAL = function(a)
   local sKind = tCalls[sApi] and tCalls[sApi][sFn]
   local prev = M.tPrev[tostring(sApi) .. ":" .. tostring(sFn)]
   if not sKind or not prev then return "REFUSED|ANIMAL|" .. tostring(sFn) .. "|not allowed" end
-  local x = sGuid
+  local x, bMixed = sGuid, false
+  -- (the destination first: an exhibit animal is not turned into a habitat animal for a habitat that is not here)
+  local function target() return dec((tostring(a[5] or "") .. "~"):match("^(.-)~")) end
+  if sKind == "et" and target() == nil then return "REFUSED|ANIMAL|" .. sFn .. "|no destination" end
   if sKind == "e" or sKind == "et" then
     x = nil
     -- the GUID travels as text; find the animal whose GUID reads the same
     for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do
       if tostring(A:EntityIDToAnimalGUID(id)) == sGuid then x = id break end
     end
-    if not x and sKind == "et" then x = M.FromExhibit(sGuid) end
+    if not x and sKind == "et" then
+      x = M.FromExhibit(sGuid) bMixed = x ~= nil
+      if x and target() == nil then return "REFUSED|ANIMAL|" .. sFn .. "|the destination is gone" end
+    end
     if not x then return "REFUSED|ANIMAL|" .. sFn .. "|unknown animal " .. tostring(sGuid) end
   end
   if sApi == "exhibits" and tonumber(x) then x = tonumber(x) end   -- (a number in the game)
@@ -193,6 +199,7 @@ MPZ.Coop.H.ANIMAL = function(a)
   bApply = true
   local ok, r = pcall(prev, tApi[sApi], x, table.unpack(t, 1, n))
   bApply = false
+  if bMixed and ok and r then pcall(W.exhibits.TryDestroyExhibitAnimalEntity, W.exhibits, sGuid) end   -- (as the game does, once it is on its way)
   if not ok then return "ERROR|ANIMAL|" .. sFn .. "|" .. tostring(r) end
   return "OK|ANIMAL|" .. sFn .. "|" .. sGuid .. "|" .. tostring(r)
 end

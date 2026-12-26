@@ -186,7 +186,8 @@ MIX = """MPZ.SetSync = MPZ.SetSync or {} MPZ.SetSync.Find = function(k) return k
   local W, t, n = api.world.GetWorldAPIs(), { ['both-1'] = 'both', ['only-1'] = 'only' }, 0
   local nId, F = 900, W.facilities or {} W.facilities = F
   W.exhibits.AnimalDataExists = function(_, g) return t[g] ~= nil end
-  W.exhibits.ExhibitAnimalUIDToEntityID = function(_, g) return t[g] and 5 or nil end
+  t['dead-1'] = 'both'
+  W.exhibits.IsAnimalUIDAlive = function(_, g) return g ~= 'dead-1' end
   W.exhibits.TryDestroyExhibitAnimalEntity = function(_, g) t[g] = nil MPZ.sGone = g end
   W.animals.GetSpeciesFromGUID = function(_, g) return t[g] end
   W.animals.GetSpeciesPlacementOptions = function(_, s) return s == 'both', true end
@@ -200,6 +201,8 @@ MIX = """MPZ.SetSync = MPZ.SetSync or {} MPZ.SetSync.Find = function(k) return k
   api.entity.CreateRequestCompletionToken = function() return 1 end
   api.entity.HaveRequestsCompleted = function() n = n + 1 return n % 4 == 0 end"""
 G.execute(MIX)
+r = [G.eval('MPZ.Deliver')('ANIMAL|animals|AttemptRequestToTransportAnimalToTarget|%s~n1' % q) for q in ('both-1|kgone', 'dead-1|khab')]
+check('animaux : enclos disparu ou animal mort, rien n\'est change', all(x.startswith('REFUSED|') for x in r) and G.eval('MPZ.sGone') is None, r)
 r = G.eval('MPZ.Deliver')('ANIMAL|animals|AttemptRequestToTransportAnimalToTarget|both-1|khab~n1'); check('animaux : du terrarium a l\'enclos, fait animal d\'enclos puis transporte', r.startswith('OK|') and G.eval('MPZ.sGone') == 'both-1', r)
 r = G.eval('MPZ.Deliver')('ANIMAL|animals|AttemptRequestToTransportAnimalToTarget|both-1|khab~n1'); check('... une seule fois', r.startswith('OK|') and G.eval('(function() local n = 0 for _, e in pairs(api.world.GetWorldAPIs().animalsDataHelpers:GetAllAnimalEntities()) do if api.world.GetWorldAPIs().animals:EntityIDToAnimalGUID(e) == "both-1" then n = n + 1 end end return n end)()') == 1, r)
 r = G.eval('MPZ.Deliver')('ANIMAL|animals|AttemptRequestToTransportAnimalToTarget|only-1|khab~n1'); check('... refuse pour une espece de terrarium seulement', r.startswith('REFUSED|'), r)
