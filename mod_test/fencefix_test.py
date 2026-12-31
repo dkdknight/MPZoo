@@ -55,4 +55,23 @@ H.execute('clear()'); h.NOW += 100; h.recv(1, m); check('not whole at the host: 
 H.execute('clear() ' + SQUARE + ' STUBBORN = true'); h.NOW += 100; G.execute('clear() ' + SQUARE + ' one("panel")'); m = [x[2] for x in g.SENT.values()][0]; h.recv(1, m)
 check('the host\'s game refuses it: left to the player who did it, as before', any(x[2].startswith('REFUSED|BARRIER') for x in h.SENT.values()) and not any('FENCEFIX' in x[2] for x in h.SENT.values()))
 H.execute('STUBBORN = false'); r = h.take(told_[0]) if told_ else ''; check('a guest does not tell the host how it looks', r.startswith('REFUSED'), r)
+# what FENCEFIX cannot say (a roof, more places than it holds), or what does not help: the one player concerned gets the zoo (the real functions)
+import os
+from lupa.lua53 import LuaRuntime
+C = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dev', 'coop.lua'), encoding='utf8').read()
+def cut(a, b): i = C.index(a); return C[i:C.index(b, i)]
+R = LuaRuntime(unpack_returned_tuples=True); R.execute('''NOW, ZOO, tInj = 0, {}, {} api = { time = { GetTotalTimeUnscaled = function() return NOW end } } MPZ = { Coop = { tInject = tInj } }
+local L = function() end HD = { uncovered = function(s, k) ZOO[#ZOO + 1] = tostring(k) end }
+''' + cut('HD.fencePos = function(s)', '-- What the fence tool of this player has selected') + '''
+SAID = function(s, k) HD.sKey = "a:1" HD.fenceTold(s, true) HD.sKey = nil return HD.fenceSaid(k, "a:1") end
+AFTER = function(s, res) ZOO = {} while #tInj > 0 do table.remove(tInj) end NOW = NOW + 100 local a = {} for x in (s .. "|"):gmatch("(.-)|") do a[#a + 1] = x end HD.fenceAfter(2, a, res) return table.concat(ZOO, ","), #tInj end
+ODD = function() HD.fenceOdd(2, "1,2,3") return table.concat(ZOO, ","), #tInj end''')
+r = R.globals(); F1 = 'BARRIER|tvPos=v10,0,5|||||'
+check('a fence a guest could not make: it is told how it looks', r.SAID(F1, 2) is True)
+check('... with a roof, or without a place: not by that way', r.SAID(F1 + '|roof|||', 2) is False and r.SAID('BARRIER|||||||||', 2) is False)
+check('... nor with more than 400 places', r.SAID('BARRIER|' + '~'.join('tvPos=v%d,0,5' % i for i in range(500)) + '|||||', 2) is False)
+check('what a guest asked and the host could not make: everybody is told', r.AFTER(F1, 'ERROR|BARRIER|x') == ('', 1), r.AFTER(F1, 'ERROR|BARRIER|x'))
+check('... with a roof: that guest gets the zoo, nobody else', r.AFTER(F1 + '|roof|||', 'ERROR|BARRIER|x') == ('2', 0))
+check('... made as it was asked, roof or not: nothing', r.AFTER(F1 + '|roof|||', 'OK|BARRIER|posts=1') == ('', 0))
+R.execute('ZOO = {}'); a, b = r.ODD(), r.ODD(); check('a repair that is not whole: once more, then that guest gets the zoo', a == ('', 1) and b == ('2', 1), (a, b))
 print('%d / %d' % (ok, n)); sys.exit(0 if ok == n else 1)

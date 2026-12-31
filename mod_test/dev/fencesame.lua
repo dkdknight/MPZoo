@@ -3,14 +3,14 @@
 -- (HD.fenceAsk, FENCEFIX in coop.lua). The zoo is only asked for when that did not help. MPZ.bNoFenceSame = true switches it off.
 --   FSUM|sum,sum...                      host: its fences, in 8 heaps by their kind
 --   FSUMQ|heap                           guest: what is in that one?
---   FSUMA|heap|kind;kind...|no,x,y,z;...|the sum      host: number of the kind, middle of the panel (or the post that holds nothing)
+--   FSUMA|heap|kind;kind...|no,x,y,z,h1,h2;...|the sum      host: number of the kind, middle of the panel (or the post that holds nothing), height of its two ends
 --   FSUMF|heap|the sum|n,n...|x,y,z>x,y,z;...         guest: these of your list are missing here | these stand here only
 --   FSUMN|heap                           host: something was built since, another time
 -- Tested without the game: fencesame_test.py
 if MPZ.FenceSame and MPZ.FenceSame.Uninstall then pcall(MPZ.FenceSame.Uninstall) end
 local W = api.world.GetWorldAPIs()
 local H, N = MPZ.Coop.H, MPZ.Coop.N
-local M = { nEvery = 30, nMost = 40, nMapTiles = 6, tFixed = {}, nFixed = 0 }   -- (nMapTiles: how far from the middle of the map the free fences are looked for, in steps of 200 m)
+local M = { nEvery = 30, nMost = 40, nMapTiles = 6, tFixed = {}, nFixed = 0, nChanged = 0 }   -- (nMapTiles: how far from the middle of the map the free fences are looked for, in steps of 200 m)
 MPZ.FenceSame = M
 MPZ.nFenceSameGen = (MPZ.nFenceSameGen or 0) + 1
 local nGen, HEAPS = MPZ.nFenceSameGen, 8
@@ -27,11 +27,11 @@ local function still()
   return t - tHand
 end
 local function wasStill() return now() - tHand end   -- (bBusy says so of the very message being answered: the loop below keeps the time)
--- every panel, and every post that holds nothing: { [heap] = { { kind, x, y, z, its ends }, ... } }. nil: another time
+-- every panel, and every post that holds nothing: { [heap] = { { kind, x, y, z, its ends, height at each end }, ... } }. nil: another time
 local function places(Y)
   local t = {}
   for i = 0, HEAPS - 1 do t[i] = {} end
-  local function add(s, p, id) local h = t[hash(s) % HEAPS] h[#h + 1] = { s, p:GetX(), p:GetY(), p:GetZ(), id } end
+  local function add(s, p, id, nA, nB) local h = t[hash(s) % HEAPS] h[#h + 1] = { s, p:GetX(), p:GetY(), p:GetZ(), id, tonumber(nA) or 0, tonumber(nB) or 0 } end
   if MPZ.FenceSync and MPZ.FenceSync.Still and not MPZ.FenceSync.Still() then return nil end   -- (a fence may be half replaced)
   local tSeen = {}
   local function fence(o)
@@ -44,8 +44,7 @@ local function places(Y)
       local dX, dZ, dY = d.vBasePosStart:GetX() - d.vBasePosEnd:GetX(), d.vBasePosStart:GetZ() - d.vBasePosEnd:GetZ(), d.vBasePosStart:GetY() - d.vBasePosEnd:GetY()
       local n = math.abs(dX) > 0.1 and dX or math.abs(dZ) > 0.1 and dZ or dY   -- (not by their text: a rounding would turn it round)
       if n > 0 then nA, nB = nB, nA end
-      local function q(n) return type(n) == "number" and string.format("%d", math.floor(n * 4 + 0.25)) or "-" end
-      add("fence " .. tostring(d.sBoundaryType) .. (d.oAttachedProp and " with a gate" or "") .. " high " .. q(nA) .. " to " .. q(nB), (d.vBasePosStart + d.vBasePosEnd) / 2, sA .. ">" .. sB)
+      add("fence " .. tostring(d.sBoundaryType) .. (d.oAttachedProp and " with a gate" or ""), (d.vBasePosStart + d.vBasePosEnd) / 2, sA .. ">" .. sB, nA, nB)
     elseif d.vPos and not d.sPropName then
       -- (a post that holds nothing: the posts of a panel are told by it)
       local okP, tOn = pcall(W.habitatboundary.GetPanelsConnectedToControlPost, W.habitatboundary, o)
@@ -85,7 +84,7 @@ local function sums(t)
   for i = 0, HEAPS - 1 do
     local n = 0
     -- (two fences must meet: a hand's breadth is a gap)
-    for _, x in ipairs(t[i]) do n = (n + hash(string.format("%s@%d,%d,%d", x[1], math.floor(x[2] * 10 + 0.25), math.floor(x[3] * 10 + 0.25), math.floor(x[4] * 10 + 0.25)))) % 1000000007 end
+    for _, x in ipairs(t[i]) do n = (n + hash(string.format("%s@%d,%d,%d,%d,%d", x[1], math.floor(x[2] * 10 + 0.25), math.floor(x[3] * 10 + 0.25), math.floor(x[4] * 10 + 0.25), math.floor(x[6] * 10 + 0.25), math.floor(x[7] * 10 + 0.25)))) % 1000000007 end
     r[i + 1] = #t[i] .. "/" .. n
   end
   return r
@@ -110,22 +109,22 @@ H.FSUMQ = function(a)
   local r, tNo, tNames = {}, {}, {}
   for k, x in ipairs(t) do
     if not tNo[x[1]] then tNames[#tNames + 1] = x[1] tNo[x[1]] = #tNames end
-    r[k] = string.format("%d,%.3f,%.3f,%.3f", tNo[x[1]], x[2], x[3], x[4])
+    r[k] = string.format("%d,%.3f,%.3f,%.3f,%.2f,%.2f", tNo[x[1]], x[2], x[3], x[4], x[6], x[7])
   end
   return "FSUMA|" .. i .. "|" .. table.concat(tNames, ";") .. "|" .. table.concat(r, ";") .. "|" .. sums(tNow)[i]
 end
--- the fences of one list that have none like them, at most 6 cm away, in the other
+-- the fences of one list that have none like them, at most 6 cm away and as high, in the other (a rounding of a height is no difference)
 M.Unpaired = function(t1, t2)
   local tAt, r = {}, {}
   local function key(s, x, z) return s .. "@" .. x .. "," .. z end
-  for _, p in ipairs(t2) do local k = key(p[1], math.floor(p[2]), math.floor(p[4])) tAt[k] = tAt[k] or {} table.insert(tAt[k], { p[2], p[3], p[4] }) end
+  for _, p in ipairs(t2) do local k = key(p[1], math.floor(p[2]), math.floor(p[4])) tAt[k] = tAt[k] or {} table.insert(tAt[k], { p[2], p[3], p[4], p[6] or 0, p[7] or 0 }) end
   for _, p in ipairs(t1) do
     local best, nBest, tIn
     for i = -1, 1 do for j = -1, 1 do
       local l = tAt[key(p[1], math.floor(p[2]) + i, math.floor(p[4]) + j)]
       for n, q in ipairs(l or {}) do
         local d = math.max(math.abs(q[1] - p[2]), math.abs(q[2] - p[3]), math.abs(q[3] - p[4]))
-        if d < 0.06 and (not nBest or d < nBest) then best, nBest, tIn = n, d, l end
+        if d < 0.06 and math.abs(q[4] - (p[6] or 0)) < 0.06 and math.abs(q[5] - (p[7] or 0)) < 0.06 and (not nBest or d < nBest) then best, nBest, tIn = n, d, l end
       end
     end end
     if best then table.remove(tIn, best) else r[#r + 1] = p end
@@ -141,17 +140,17 @@ H.FSUMA = function(a)
   tBad[i] = nil
   local tNames, tHost = {}, {}
   for s in tostring(a[3] or ""):gmatch("[^;]+") do tNames[#tNames + 1] = s end
-  for no, x, y, z in tostring(a[4] or ""):gmatch("(%d+),([^,;]+),([^,;]+),([^,;]+)") do tHost[#tHost + 1] = { tNames[tonumber(no)] or "?", tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0, n = #tHost + 1 } end
+  for no, x, y, z, h1, h2 in tostring(a[4] or ""):gmatch("(%d+),([^,;]+),([^,;]+),([^,;]+),([^,;]+),([^,;]+)") do tHost[#tHost + 1] = { tNames[tonumber(no)] or "?", tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0, "", tonumber(h1) or 0, tonumber(h2) or 0, n = #tHost + 1 } end
   local tMissing, tExtra = M.Unpaired(tHost, t), M.Unpaired(t, tHost)
   if #tMissing + #tExtra == 0 then tOk[i] = sSum .. " " .. sMine return "OK|FSUMA" end   -- (roundings)
-  local tN, tF, tAt, bTold = {}, {}, {}, false
+  local tN, tF, tAt, bTold, bDid = {}, {}, {}, false, false
   for _, l in ipairs({ tExtra, tMissing }) do for _, p in ipairs(l) do
     if #tN + #tF >= M.nMost then break end   -- (the rest at the next look)
     local s = string.format("%s@%d,%d,%d", p[1], math.floor(p[2] + 0.5), math.floor(p[3] + 0.5), math.floor(p[4] + 0.5))
     local f = M.tFixed[s]
     if f and now() - f.t > 600 then f = nil end
-    if f and f.n >= 2 then bTold = true end   -- (put right twice, and still not the same)
-    tAt[s] = f or { n = 0 }
+    if f and f.n >= 2 then bTold = true bDid = bDid or M.nChanged ~= f.c end   -- (put right twice, and still not the same)
+    tAt[s] = f or { n = 0, c = M.nChanged }
     if p.n then tN[#tN + 1] = p.n else tF[#tF + 1] = p[5] end
   end end
   local p = tMissing[1] or tExtra[1]
@@ -159,6 +158,8 @@ H.FSUMA = function(a)
   L(M.sLast)
   if bTold then
     tOk[i] = sSum .. " " .. sMine   -- (asked for once, not every minute)
+    -- (told how it looks, this game had nothing to change: they are the same, but for what is measured here)
+    if not bDid then L("... nothing to change there: they count as the same") return "OK|FSUMA" end
     if MPZ.Drift and MPZ.Drift.bAuto and MPZ.Drift.Ask then MPZ.Drift.Ask("fences: " .. M.sLast) end
     return "OK|FSUMA"
   end
@@ -185,16 +186,17 @@ H.FSUMF = function(a)
   if #tAt > 0 then
     M.nFixed = M.nFixed + 1
     L("the fences of a guest are put right at " .. #tAt .. " place(s)")
-    MPZ.Coop.FenceAsk(nil, table.concat(tAt, ";"))   -- (everybody: there and as it should be, nothing is done)
+    MPZ.Coop.FenceAsk(MPZ.Coop.From(), table.concat(tAt, ";"))   -- (that guest alone: another one may have a fence in hand there)
   end
   return "OK|FSUMF"
 end
 MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
-  local Y = function() still() return api.task.YieldFrame() or MPZ.nFenceSameGen ~= nGen end
+  local bAway
+  local Y = function() still() bAway = MPZ.bFrozen return api.task.YieldFrame() or MPZ.nFenceSameGen ~= nGen end
   local tNext = now() + 25
   while MPZ.nFenceSameGen == nGen do
     if now() >= tNext and still() > 2 and not MPZ.bNoFenceSame then
-      local ok, r = pcall(places, Y)
+      local ok, r = pcall(places, function() return Y() or bAway end)   -- (not while this zoo is in the background)
       if MPZ.nFenceSameGen ~= nGen then return end
       if ok and r and still() > 2 then
         tNow = r

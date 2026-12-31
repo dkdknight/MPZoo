@@ -2571,7 +2571,13 @@ rawset(undo, "CommitPreview", function(pt, ...)
             local tDel = {}
             for _, g in ipairs({ "GetRemovedControlPosts", "GetRemovedPanels" }) do for _, o in pairs(b[g](b) or {}) do tDel[#tDel + 1] = o end end
             fnAfterCommit = function()
-              if not HD.fenceMade(tP, tQ, tDel) then L("a fence this player placed was not made: nobody is told") return end
+              local bMade, bPart = HD.fenceMade(tP, tQ, tDel)
+              if not bMade then
+                L("a fence this player placed was not made" .. (bPart and " as a whole" or ": nobody is told"))
+                -- (what was taken away by another player meanwhile counts as made: the look at the fences, fencesame.lua, finds a real difference)
+                if bPart and not (MPZ.FenceSame and not MPZ.bNoFenceSame) then uncovered("a fence of this player that was made in part") end
+                return
+              end
               local r1, r2, r3, tNums = {}, {}, {}, {}
               -- (the habitats that were there before this change, by their name: a number is not the same habitat in every game)
               local function nums(o) local d = o:GetAllData() for _, n in ipairs({ d.nHabitatID or 0, d.nLeftHabitatID or 0, d.nRightHabitatID or 0 }) do if tHab[n] then tNums[n] = true end end end
@@ -4553,10 +4559,18 @@ HD.fencePos = function(s)
     local a, b, c = tonumber(x), tonumber(y), tonumber(z)
     if a and b and c and math.abs(a) < 1e5 and math.abs(b) < 1e5 and math.abs(c) < 1e5 then
       local k = string.format("%.1f,%.1f,%.1f", a, b, c)
-      if not t[k] and n < 400 then n = n + 1 t[k] = true t[n] = x .. "," .. y .. "," .. z end
+      if not t[k] then
+        if n >= 400 then return table.concat(t, ";"), true end   -- (true: not all of them)
+        n = n + 1 t[k] = true t[n] = x .. "," .. y .. "," .. z
+      end
     end
   end
   return table.concat(t, ";")
+end
+-- does this message of a fence hold a roof or a pillar? FENCEFIX says nothing of these: such a change can't be put right by it
+HD.fenceRoof = function(s)
+  local a = {} for x in (tostring(s):gsub("\31.*$", "") .. "|"):gmatch("(.-)|") do a[#a + 1] = x end
+  return #(a[8] or "") + #(a[9] or "") + #(a[10] or "") + #(a[11] or "") > 0
 end
 -- WHO CHANGED WHICH FENCE LAST? Two players change the same piece within the same second: each game has made its own change first and the other's
 -- after it, and they end up different. The host remembers the places of the last seconds, by player. When a change comes for a place that somebody
@@ -4592,24 +4606,38 @@ end
 HD.tFenceTold = {}
 HD.fenceTold = function(s, bOwn)
   if MPZ.sCoopPeer then return end
-  local sPos = HD.fencePos(s)
+  local sPos, bCut = HD.fencePos(s)
   if bOwn then HD.fenceEdit(0, sPos) end
   local t = HD.tFenceTold
-  if HD.sKey then t[#t + 1] = { sKey = HD.sKey, s = sPos } if #t > 100 then table.remove(t, 1) end end
+  if HD.sKey then t[#t + 1] = { sKey = HD.sKey, s = sPos, bNo = bCut or sPos == "" or HD.fenceRoof(s) } if #t > 100 then table.remove(t, 1) end end
 end
 -- a guest could not make it as it was asked: the host tells it how these places look. false: not known which places
 HD.fenceSaid = function(k, sKey)
-  for i = #HD.tFenceTold, 1, -1 do local x = HD.tFenceTold[i] if sKey and x.sKey == sKey then HD.fenceAsk(k, x.s) return true end end
+  for i = #HD.tFenceTold, 1, -1 do local x = HD.tFenceTold[i] if sKey and x.sKey == sKey then if x.bNo then return false end HD.fenceAsk(k, x.s) return true end end
   return false
+end
+-- a guest could not make all of what it was told, or the host could not tell it: once more, then that guest gets the zoo
+HD.tFenceOdd = {}
+HD.fenceOdd = function(k, sPos)
+  local s, now = tostring(k) .. "|" .. tostring(sPos), api.time.GetTotalTimeUnscaled()
+  local t = HD.tFenceOdd
+  for x, n in pairs(t) do if now - n > 600 then t[x] = nil end end
+  if sPos and sPos ~= "" and not t[s] then t[s] = now HD.fenceAsk(k, sPos) return end
+  t[s] = nil
+  HD.uncovered("the fences could not be made the same", k)
 end
 -- (called by the host for what a guest asked, with the answer it gets. A fence the game refuses is taken back by that guest: HD.takeBack)
 HD.fenceAfter = function(k, a, res)
   if MPZ.sCoopPeer or a[1] ~= "BARRIER" or k == 0 then return end
   res = tostring(res)
   if res:sub(1, 8) == "REFUSED|" then return end
-  local sPos = HD.fencePos(table.concat(a, "|"))
+  local sAll = table.concat(a, "|")
+  local sPos, bCut = HD.fencePos(sAll)
+  local bOdd = res:sub(1, 3) ~= "OK|" or res:find("|odd", 1, true) ~= nil
+  -- (a roof, or more places than can be told: that guest has something this zoo has not)
+  if bOdd and (sPos == "" or bCut or HD.fenceRoof(sAll)) then HD.uncovered("a fence of a guest this game could not build: " .. res:sub(1, 80), k) return end
   if sPos == "" then return end
-  local bOdd, e = res:sub(1, 3) ~= "OK|" or res:find("|odd", 1, true) ~= nil, HD.fenceClash(k, sPos)
+  local e = HD.fenceClash(k, sPos)
   HD.fenceEdit(k, sPos)
   if bOdd or e then
     L("fence: " .. (bOdd and "not as it was asked (" .. res:sub(1, 90) .. ")" or "somebody else changed it a moment ago (" .. tostring(e.who) .. ")") .. ", everybody is told how it looks here")
@@ -4626,7 +4654,8 @@ HD.fenceHand = function()
     tPanels = function(o) return hb:IsCommittedPanel(o) end, tControlPosts = function(o) return hb:IsCommittedControlPost(o) end,
     tAttachableProps = function(o) return hb:GetPanelForAttachableProp(o) ~= nil end,
     tRoofPillars = function(o) local n = o:GetAllData().nEntityID return n ~= nil and (hb:GetBoundaryObjectFromEntity(n)) == true end,
-    tRoofs = function(n) return hb:GetRoofHabitat(n) ~= nil end,
+    -- (the game is only asked about the habitats that are there, never about a roof that may be gone)
+    tRoofs = function(n) for _, e in pairs(api.world.GetWorldAPIs().habitat:GetHabitats() or {}) do if hb:GetRoof(e) == n then return true end end return false end,
   }
   for k, t in pairs(tSel) do
     tNew[k] = {}
@@ -4652,14 +4681,16 @@ HD.fenceHand = function()
   return true
 end
 -- (placed while another player's change was being made, and then not possible any more: the others must not get it)
+-- -> was it made, and if not: was a part of it?
 HD.fenceMade = function(tP, tQ, tDel)
-  local ok, b = pcall(function()
-    for _, o in ipairs(tP) do if not hb:IsCommittedControlPost(o) then return false end end
-    for _, o in ipairs(tQ) do if not hb:IsCommittedPanel(o) then return false end end
-    for _, o in ipairs(tDel) do if o:GetAllData().vBasePosStart then if hb:IsCommittedPanel(o) then return false end elseif hb:IsCommittedControlPost(o) then return false end end
-    return true
+  local nYes, nNo = 0, 0
+  local function say(b) if b then nYes = nYes + 1 else nNo = nNo + 1 end end
+  local ok = pcall(function()
+    for _, o in ipairs(tP) do say(hb:IsCommittedControlPost(o)) end
+    for _, o in ipairs(tQ) do say(hb:IsCommittedPanel(o)) end
+    for _, o in ipairs(tDel) do if o:GetAllData().vBasePosStart then say(not hb:IsCommittedPanel(o)) else say(not hb:IsCommittedControlPost(o)) end end
   end)
-  return not ok or b
+  return not ok or nNo == 0, nYes > 0
 end
 -- ... and the change it was showing: one that names a post or a panel that is gone is never shown again
 HD.fenceGone = function(cl)
@@ -5314,8 +5345,11 @@ H.FENCETRUTH = function(a)
   for x in tostring(a[3]):gmatch("[^;]+") do tPos[#tPos + 1] = x end
   for i = 1, #tPos, 60 do
     local sPos = table.concat(tPos, ";", i, math.min(#tPos, i + 59))
-    local s = HD.fenceTruth(sPos)
-    if a[2] == "all" then for _, k in ipairs(peers()) do HD.tell(k, s) end else HD.tell(tonumber(a[2]), s) end
+    local ok, s = pcall(HD.fenceTruth, sPos)
+    if not ok then
+      L("fence: not told how it looks: " .. tostring(s))
+      for _, k in ipairs(a[2] == "all" and peers() or { tonumber(a[2]) }) do HD.fenceOdd(k, sPos) end
+    elseif a[2] == "all" then for _, k in ipairs(peers()) do HD.tell(k, s) end else HD.tell(tonumber(a[2]), s) end
     HD.fenceEdit("fix", sPos)
   end
   if HD.bFenceOdd then HD.fenceEnd() end
@@ -5473,10 +5507,15 @@ HD.fencePlan = function(a)   -- the change that makes it so (nil: it is), or fal
 end
 H.FENCEFIX = function(a)
   if not MPZ.sCoopPeer then return "REFUSED|FENCEFIX" end   -- (only the host says so)
+  -- (nothing in hand: a fence this player only shows is read as if it stood there)
+  acquire()
+  wait(function() return not api.undo.IsBusy() end)
   local t = HD.fencePlan(a)
+  if t and MPZ.FenceSame then MPZ.FenceSame.nChanged = (MPZ.FenceSame.nChanged or 0) + 1 end
   if t == false then return "REFUSED|FENCEFIX|not understood" end
   local r = t and tostring(applyBarrier(t, false)):gsub("|BARRIER", "|FENCEFIX", 1) or "OK|FENCEFIX|0"
   if r:sub(1, 3) == "OK|" and (t or HD.bFenceOdd) then HD.fenceEnd() end
+  if r:sub(1, 3) == "OK|" and r:sub(-4) == "|odd" then return r .. "|" .. tostring(a[4] or "") end   -- (HD.fenceOdd)
   return r
 end
 -- test helper: plays a barrier message as if the local player had built it (so that it gets sent)
@@ -5496,15 +5535,25 @@ end
 -- game's own fence tool too (27/12/2026). The host looks for them once a minute, when nothing else is going on, and makes them again with a post at
 -- each end. A message like any other fence, passed on to the guests: every other way tried in the game (the panel changed, deleted by the game's own
 -- function, or the posts next to it worked out again) stopped it.
-HD.brokenFences = function()
+-- x, z, r: only around there. A place tried twice is left as it is: made again every minute, it took everybody's undo away each time
+HD.tMendTry = {}   -- [place] = { how many times, since when }: half an hour
+HD.mendTries = function(d, nMore)
+  local s, now = HD.mendKey(d), api.time.GetTotalTimeUnscaled()
+  local x = HD.tMendTry[s]
+  if x and now - x.t > 1800 then x = nil HD.tMendTry[s] = nil end
+  if nMore then x = x or { n = 0, t = now } x.n = math.max(0, x.n + nMore) HD.tMendTry[s] = x end
+  return x and x.n or 0
+end
+HD.mendKey = function(d) return string.format("%.1f,%.1f,%.1f>%.1f,%.1f,%.1f", d.vBasePosStart:GetX(), d.vBasePosStart:GetY(), d.vBasePosStart:GetZ(), d.vBasePosEnd:GetX(), d.vBasePosEnd:GetY(), d.vBasePosEnd:GetZ()) end
+HD.brokenFences = function(x, z, nR)
   local V, r, tSeen = require("Vector3"), {}, {}
-  for _, e in ipairs(SPA:CylinderQuery(V:new(0, -200, 0), V:new(0, 500, 0), 3000, SPA.Flag_HabitatBoundary, 0, 65536) or {}) do
+  for _, e in ipairs(SPA:CylinderQuery(V:new(x or 0, -200, z or 0), V:new(x or 0, 500, z or 0), nR or 3000, SPA.Flag_HabitatBoundary, 0, 65536) or {}) do
     local ok, bHit, o = pcall(hb.GetBoundaryObjectFromEntity, hb, e)
     if ok and bHit and o then
       local d = o:GetAllData()
       if d.vBasePosStart and d.nEntityID and not tSeen[d.nEntityID] then
         tSeen[d.nEntityID] = true
-        if not HD.postIn(d.oStartControlPost) or not HD.postIn(d.oEndControlPost) then r[#r + 1] = { o = o, d = d } end
+        if d.vBasePosEnd and (not HD.postIn(d.oStartControlPost) or not HD.postIn(d.oEndControlPost)) and HD.mendTries(d) < 2 then r[#r + 1] = { o = o, d = d } end
       end
     end
   end
@@ -5514,8 +5563,12 @@ HD.mendTick = function()
   local now, K = api.time.GetTotalTimeUnscaled(), MPZ.Link
   if now < (HD.tMend or 0) or MPZ.sCoopPeer or MPZ.bFrozen or api.undo.IsPreviewingChangeList() or api.undo.IsBusy() then return end
   if K and K.sRole and (K.sState ~= "idle" or K.bHold) then return end
-  HD.tMend = now + 60
-  if #HD.brokenFences() > 0 then local q = MPZ.Coop.tInject q[#q + 1] = { k = 0, s = "FENCEMEND" } end
+  -- (the whole map in one frame was felt in a big zoo: three squares of 400 m each second, then a minute of rest)
+  local bBad, n = false, HD.nMendAt or 0
+  for i = n, math.min(n + 2, 80) do bBad = bBad or #HD.brokenFences((i % 9 - 4) * 400, (i // 9 - 4) * 400, 290) > 0 end
+  HD.nMendAt = n + 3
+  if HD.nMendAt > 80 or bBad then HD.nMendAt, HD.tMend = nil, now + 60 end
+  if bBad then local q = MPZ.Coop.tInject q[#q + 1] = { k = 0, s = "FENCEMEND" } end
 end
 -- Before the zoo is saved for a guest: a fence that has lost a post is made whole first. It was in the file, and put right some seconds after the guest had
 -- loaded it: the game of a guest that deleted this fence in between stopped (real game, 29/12/2026). -> true: wait. Asked every frame until it says no.
@@ -5536,14 +5589,20 @@ MPZ.Coop.MendFirst = function()
   return true
 end
 H.FENCEMEND = function()
-  local ok, r = pcall(HD.mend)
+  local ok, r = pcall(function()
+    if MPZ.sCoopPeer or nFrom ~= 0 then return "REFUSED|FENCEMEND" end
+    acquire() wait(function() return not api.undo.IsBusy() end)   -- (a fence in hand is read as if it stood there)
+    return HD.mend()
+  end)
   if HD.tMendFirst then HD.tMendFirst.bDone = true end
   if not ok then error(r, 0) end
   return r
 end
 HD.mend = function()
-  if MPZ.sCoopPeer or nFrom ~= 0 then return "REFUSED|FENCEMEND" end
   local t = HD.brokenFences()
+  local bAll = #t > 1 and not HD.bMendOne
+  if not bAll then t = { t[1] } end   -- (all of them together failed: one after the other, so that a bad one does not keep the others from it)
+  for _, x in ipairs(t) do HD.mendTries(x.d, 1) end
   local tPosts, tPanels, tOld, tAt, nNew = {}, {}, {}, {}, 0
   local function postAt(v)
     for _, x in ipairs(HD.fencesAt(v3(v)).posts) do if fenceAt(x.d.vPos, v) then return x.d.nEntityID end end
@@ -5572,13 +5631,21 @@ HD.mend = function()
   end
   if #tPanels == 0 then return "OK|FENCEMEND|0" end
   local sMsg = "BARRIER|" .. table.concat(tPosts, "~") .. "|" .. table.concat(tPanels, "~") .. "||" .. table.concat(tOld, "~") .. "||"
+  local okN, sHab = pcall(HD.habitatsIn, tPanels, t)   -- (which habitats its numbers mean: they differ from game to game)
+  if okN and sHab ~= "" then sMsg = sMsg .. "|||||||" .. sHab end
   L("fences: " .. #tPanels .. " panel(s) without a post are made again: " .. sMsg)
   local a = {} for x in (sMsg .. "|"):gmatch("(.-)|") do a[#a + 1] = x end
   local sKey = HD.US:Key()
   HD.tKeys = { sKey }
   local ok, r = pcall(applyBarrier, a, false)
   local bDone = ok and tostring(r):sub(1, 3) == "OK|"
-  if not bDone then HD.tMend = api.time.GetTotalTimeUnscaled() + 600 end   -- (not tried again and again)
+  local bMore = #HD.brokenFences() > 0
+  if not bDone and bAll then   -- (this try was not one of each panel by itself)
+    HD.bMendOne = true
+    for _, x in ipairs(t) do HD.mendTries(x.d, -1) end
+    HD.tMend = api.time.GetTotalTimeUnscaled() + 5
+  elseif bMore then HD.tMend = api.time.GetTotalTimeUnscaled() + 5
+  else HD.bMendOne = nil end
   if not ok then error(r, 0) end
   if bDone then
     HD.sKey = sKey out(sMsg) HD.sKey = nil
@@ -6262,6 +6329,7 @@ HD.atTools(function()
             if a[2] == "BARRIER" and (a[1] == "ERROR" or s:find("|odd", 1, true)) then
               if not MPZ.sCoopPeer and not HD.fenceSaid(k, a.sKey) then uncovered("a fence the other game could not build: " .. s:sub(1, 80), k) end
             elseif a[1] == "REFUSED" and a[2] == "BARRIER" and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a fence the other game could not build: " .. s:sub(1, 80), k) end
+            if a[1] == "OK" and a[2] == "FENCEFIX" and a[#a - 1] == "odd" and not MPZ.sCoopPeer then HD.fenceOdd(k, a[#a]) end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "FENCEFIX" and a[3] ~= "synchronising" then uncovered("the fences could not be made the same: " .. s:sub(1, 80), k) end
             if a[2] == "PLACE" and tonumber(a[3]) then
               if a[1] == "OK" then HD.told(k, tonumber(a[3]), tonumber(a[4])) end

@@ -70,7 +70,7 @@ local gt = { SetTerrainEditOpCollisionFlags = function() end, SetTerrainEditOpGr
 local tGtPrev, bRemote, tPkg, nFrom, tVolPrev, tOwner, bStop = {}, false, {}, 1, {}, {}, false
 local W = { habitatboundary = hb0, spatial = spa, habitat = { GetHabitats = function() return {} end, GetHabitatIDFromEntityID = function() end } }
 api = { time = { GetTotalTimeUnscaled = function() return NOW end }, world = { GetWorldAPIs = function() return W end }, undo = { IsBusy = function() return false end, IsPreviewingChangeList = function() return false end,
-  IsOperationComplete = function() return true end, CanCommitPreview = function(b) return not STUBBORN end, CancelPreview = function() return 1 end, Checkpoint = function() end } }
+  IsOperationComplete = function() return true end, CanCommitPreview = function(b) if BADAT then for _, q in ipairs(b.aQ) do if q.d.vBasePosStart.x == BADAT then return false end end end return not STUBBORN end, CancelPreview = function() return 1 end, Checkpoint = function() end } }
 MPZ = { sCoopPeer = PEER, nTicks = 0, Coop = { tInject = {} }, dump = tostring, Lobby = {} }
 local HD, H, SPA = { rest = function() end, stage = function() end, mode = function() end, habitatNames = function() return {} end, roofList = function() return {} end, roofForget = function() end, roofText = function() return "" end,
   colours = function() end, fenceKind = function() end }, {}, spa
@@ -103,12 +103,12 @@ function unpost(x, z) ALL[postAt(x, z).d.nEntityID] = nil for _, q in ipairs(pan
 function state() local r = {} for _, o in pairs(ALL) do local d = o.d
   if d.vBasePosStart then local a, b, x, y = v3(d.vBasePosStart), v3(d.vBasePosEnd), d.nWorldHeightStart, d.nWorldHeightEnd if a > b then a, b, x, y = b, a, y, x end r[#r + 1] = "Q" .. a .. ">" .. b .. " " .. d.sBoundaryType .. " " .. f9(x) .. " " .. f9(y) .. (d.oAttachedProp and " gate" or "")
   elseif not d.sPropName then r[#r + 1] = "P" .. v3(d.vPos) end end table.sort(r) return table.concat(r, "\n") end
-function clear() ALL, SENT, LOG, BAD, TOLD, CLEARED, STUBBORN = {}, {}, {}, {}, {}, 0, false MPZ.Coop.tFences = {} HD.tMend, HD.tMendFirst = nil, nil MPZ.Coop.tInject = {} end
+function clear() ALL, SENT, LOG, BAD, TOLD, CLEARED, STUBBORN = {}, {}, {}, {}, {}, 0, false MPZ.Coop.tFences = {} HD.tMend, HD.tMendFirst, HD.nMendAt, HD.bMendOne, HD.tMendTry = nil, nil, nil, nil, {} MPZ.Coop.tInject = {} end
 function broken() return #HD.brokenFences() end
 function mend() nFrom = 0 local r = run(H.FENCEMEND, { "FENCEMEND" }) nFrom = 1 return r end
 function ask() return run(H.FENCEMEND, { "FENCEMEND" }) end   -- (as a guest)
 function take(s) return run(H.BARRIER, split(s:gsub("\31.*", ""))) end
-function tick() HD.mendTick() local n = #MPZ.Coop.tInject MPZ.Coop.tInject = {} return n end
+function tick() for _ = 1, 27 do HD.mendTick() end local n = #MPZ.Coop.tInject MPZ.Coop.tInject = {} return n end
 function asked() local x = table.remove(MPZ.Coop.tInject, 1) return x and x.s .. "/" .. x.k end
 '''
 def game(me):
@@ -131,7 +131,13 @@ mend('one post lost beside one that is there', 'put(0, 0, 4, 0, "Wood") put(4, 0
 H.execute('clear() ' + SQUARE); s = h.state(); r = h.mend(); check('nothing broken: nothing done, nothing told, the undo stays', r == 'OK|FENCEMEND|0' and h.state() == s and not lst(h.TOLD) and h.CLEARED == 0, r)
 BROKEN = 'clear() ' + SQUARE + ' unpost(4, 0)'
 H.execute(BROKEN + ' STUBBORN = true'); s = h.state(); r = h.mend(); check('the game refuses: nothing told, the zoo as it was', r.startswith('REFUSED') and h.state() == s and not lst(h.TOLD) and h.CLEARED == 0, r)
-H.execute('NOW = NOW + 120 STUBBORN = false'); a = h.tick(); H.execute('NOW = NOW + 600'); b = h.tick(); check('... not tried again before ten minutes', (a, b) == (0, 1), (a, b))
+k = 0
+for _ in range(20): H.execute('NOW = NOW + 61'); k += h.tick() and h.mend() is not None
+check('... then each panel by itself, twice, and left alone', k == 4 and h.tick() == 0, k); H.execute('NOW = NOW + 1900'); check('... looked at again half an hour later', h.tick() == 1)
+H.execute('clear() put(0, 0, 4, 0, "Wood") put(4, 0, 8, 0, "Wood") put(20, 0, 24, 0, "Wood") unpost(4, 0) unpost(24, 0) BADAT = 20'); h.mend(); k = 0
+for _ in range(12): H.execute('NOW = NOW + 61'); k += h.tick() and h.mend() is not None
+check('one the game refuses does not keep the others from it', h.broken() == 0 and h.state().count('P') == 4 and h.tick() == 0, (h.state(), k)); H.execute('BADAT = nil')
+H.execute('clear() put(1500, -1500, 1504, -1500, "Wood") unpost(1504, -1500)'); check('one far from the middle is found too', h.tick() == 1)
 # when it is looked for
 H.execute(BROKEN); check('the host looks for them', h.tick() == 1); H.execute('NOW = NOW + 10'); a = h.tick(); H.execute('NOW = NOW + 60'); check('... once a minute', (a, h.tick()) == (0, 1))
 G.execute(BROKEN); check('a guest does not', g.tick() == 0 and g.mend().startswith('REFUSED'))

@@ -22,7 +22,7 @@ api = { world = { GetWorldAPIs = function() return W end }, time = { GetTotalTim
   undo = { IsBusy = function() return false end }, task = { Spawn = function(f) TASKS[#TASKS + 1] = coroutine.create(f) return 1 end, YieldFrame = function() coroutine.yield() return false end } }
 TASKS = {}
 MPZ = { log = function() end, sCoopPeer = PEER, tTasks = {}, Drift = { bAuto = true, Ask = function(s) ASKED = ASKED + 1 end }, Link = {},
-  Coop = { H = {}, N = { send = function(s) SENT[#SENT + 1] = s end }, FenceAsk = function(k, s) assert(k == nil) TOLD = s ALL = (ALL or 0) + 1 SENT[#SENT + 1] = "FIX|" end } }
+  Coop = { H = {}, N = { send = function(s) SENT[#SENT + 1] = s end }, From = function() return 1 end, FenceAsk = function(k, s) assert(k == 1) TOLD = s ALL = (ALL or 0) + 1 SENT[#SENT + 1] = "FIX|" end } }
 function frame() NOW = NOW + 0.1 for _, c in ipairs(TASKS) do if coroutine.status(c) ~= "dead" then local ok, e = coroutine.resume(c) if not ok then error(e) end end end end
 function recv(s) local a = {} for p in (s .. "|"):gmatch("(.-)|") do a[#a + 1] = p end local h = MPZ.Coop.H[a[1]] return h and h(a) end
 """
@@ -44,7 +44,7 @@ class Pair:
                 out = list(a.globals().SENT.values()); a.execute('SENT = {}')
                 for m in out:
                     self.all.append(m); r = b.globals().recv(m)
-                    if m == 'FIX|' and self.cure: self.G.execute(self.cure)
+                    if m == 'FIX|' and self.cure: self.G.execute(self.cure + ' MPZ.FenceSame.nChanged = MPZ.FenceSame.nChanged + 1')
                     if r and not r.startswith(('OK|', 'REFUSED|')): self.all.append(r); a.globals().recv(r)
             if each and i % 10 == 0: each(i // 10)
 F = 'fence(501, 500, 300, 504, 300, "Wood", 2) fence(502, 504, 300, 504, 304, "Wood", 3) post(503, -700, 20)'
@@ -61,7 +61,10 @@ fences('... higher', '', ' FENCES[502].nWorldHeightStart = 5', ['504,0,300', '50
 fences('... ends a hand further on', '', ' fence(502, 504, 300, 504, 304.15, "Wood", 3)', ['504,0,304', '504,0,304.15'])
 fences('a post alone', '', ' FENCES[503] = nil', ['-700,0,20'])
 q = Pair(F, F + ' FENCES[501] = nil'); q.cure = 'fence(501, 500, 300, 504, 300, "Wood", 2)'; q.play(600); check('put right: told once, the zoo is never asked for', q.H.globals().ALL == 1 and q.G.globals().ASKED == 0, (q.H.globals().ALL, q.G.globals().ASKED))
-q = Pair(F, F + ' FENCES[501] = nil'); q.play(500); check('it does not help: told twice, then the zoo is asked for, once', q.H.globals().ALL == 2 and q.G.globals().ASKED == 1, (q.H.globals().ALL, q.G.globals().ASKED))
+q = Pair(F, F + ' FENCES[501].nWorldHeightEnd = 2.13'); q.H.execute('FENCES[501].nWorldHeightEnd = 2.12'); q.play(300); check('a height a centimetre off, across a rounding: no difference', q.H.globals().TOLD is None and q.G.globals().ASKED == 0, q.H.globals().TOLD)
+q = Pair(F, F + ' FENCES[501] = nil'); q.play(500); check('told twice and nothing to change here: the zoo is not asked for', q.H.globals().ALL == 2 and q.G.globals().ASKED == 0, (q.H.globals().ALL, q.G.globals().ASKED))
+q = Pair(F, F + ' FENCES[501] = nil'); q.G.execute('MPZ.bFrozen = true'); q.play(100); check('nothing is looked at while the zoo is in the background', not q.H.globals().TOLD); q.G.execute('MPZ.bFrozen = nil'); q.play(100); check('... but after it', q.H.globals().TOLD is not None)
+q = Pair(F, F + ' FENCES[501] = nil'); q.cure = 'local x = 0'; q.play(500); check('it does not help: told twice, then the zoo is asked for, once', q.H.globals().ALL == 2 and q.G.globals().ASKED == 1, (q.H.globals().ALL, q.G.globals().ASKED))
 q = Pair(F, F + ' FENCES[501] = nil'); q.G.execute('api.undo.IsPreviewingChangeList = function() return HAND end HAND = true'); q.play(200); a = q.H.globals().TOLD; q.G.execute('HAND = false'); q.play(120); check('with a fence in hand: later', a is None and q.H.globals().TOLD is not None, a)
 q = Pair(F, F); k = [0]
 def change(i): k[0] = i; q.H.execute('fence(600, 10, 10, %d, 10, "Wood", 2)' % (12 + i)); q.G.execute('fence(600, 10, 10, %d, 10, "Wood", 2)' % (12 + max(0, i - 2)))
