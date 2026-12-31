@@ -127,12 +127,14 @@ check('tampon du PC 2 : relaye au troisieme joueur', r == 'DONE' and (F.last('ST
 act(1, "sOp='PLACE',sName='FAC_Guest_Toilet',x=20,y=2.25,z=-380"); F.pump(8)
 same_parts('pose de l\'hote : PC 2'); check('pose de l\'hote : troisieme joueur', 'FAC_Guest_Toilet' in (F.last('PLACE|') or ''))
 act(1, "sOp='DELETE'"); F.pump(8); same_parts('suppression de l\'hote : PC 2')
-# 6. the third player leaves, then comes back during the game: everybody gets the zoo again
+# 6. the third player leaves, then comes back during the game: it gets the zoo, alone
 F.close(); time.sleep(4)
 dt, r = wait(2, "MPZ.Lobby.tChat[#MPZ.Lobby.tChat].text", 'Robot a quitté', 20); check('depart : le PC 2 est prevenu', dt is not None, r)
 n1 = int(val(2, 'MPZ.Link.nSyncs'))
 F = Fake('Robot2'); F.connect()
-dt, r = wait(2, "MPZ.Link.nSyncs .. ' ' .. MPZ.Link.State()", '%d link' % (n1 + 1), 240, F); check('arrivee en cours de partie : le zoo est renvoye a tous', dt is not None and F.files > 1000000, (r, F.files))
+t = time.time(); f0 = 0
+while time.time() - t < 240 and (F.files < 1000000 or F.files != f0): f0 = F.files; F.pump(4)
+r = val(2, "MPZ.Link.nSyncs .. ' ' .. MPZ.Link.State()"); check('arrivee en cours de partie : le zoo va a cette personne seule, le PC 2 continue de jouer', F.files > 1000000 and r.startswith('%d link' % n1) and 'state=idle session=true' in r, (r, F.files))
 dt, r = wait(1, "MPZ.Link.State()", 'state=idle session=true', 60, F); F.pump(5)
 same_parts('apres l\'arrivee : pieces identiques')
 act(2, "sOp='PLACE',sName='FAC_Guest_Toilet',x=20,y=2.25,z=-380"); F.pump(8); same_parts('apres l\'arrivee : une pose du PC 2 est partagee')

@@ -31,32 +31,19 @@ check('des qu\'il a fini : il recoit la construction puis le retrait, dans l\'or
 check('le joueur lent a fini : la partie reprend chez l\'hote', val(1, PAUSED).startswith('false'), val(1, PAUSED))
 check('... et chez le PC 2', val(2, PAUSED).startswith('false'), val(2, PAUSED))
 check('... message de reprise', val(1, WAIT) == 'nil' and val(2, WAIT) == 'nil' and 'reprend' in val(2, "MPZ.Lobby.tChat[#MPZ.Lobby.tChat].text"))
-# a crash during the loading: the connection goes, the game goes on without waiting
-def resync():
-    n = int(val(2, 'MPZ.Link.nSyncs')); lua(1, "return MPZ.Link.Resync()", 3)
-    dt, r = wait(1, "MPZ.Link.State()", 'state=waiting', 90, F); return n
-n = resync(); pumpw(F, 3)
-check('renvoi du zoo : pause', val(1, PAUSED).startswith('true'), val(1, PAUSED))
-F.s.close(); t0 = time.time()
-dt, r = wait(1, PAUSED, 'false', 120); check('le joueur lent plante : la partie reprend sans lui', dt is not None, ('%.0f s' % (time.time() - t0), r))
-check('... le PC 2 a bien recharge le zoo', ('syncs=%d' % (n + 1)) in val(2, 'MPZ.Link.State()'), val(2, 'MPZ.Link.State()'))
-# a frozen game: connected but silent; the host lets it go after nWaitMax seconds
-lua(1, "MPZ.Link.nWaitMax = 30 return 1", 2)
-F = Fake('Fige'); F.hold = True; F.connect()
-dt, r = wait(1, "MPZ.Link.State()", 'state=waiting', 120, F); pumpw(F, 3)   # its arrival sends the zoo to everyone
-check('nouvel arrivant fige : pause pendant le chargement', val(1, PAUSED).startswith('true'), val(1, PAUSED))
-t0 = time.time()
-dt, r = wait(1, PAUSED, 'false', 150); check('... laisse de cote apres 30 s, la partie reprend', dt is not None and time.time() - t0 < 120, ('%.0f s' % (time.time() - t0), r))
-check('... le PC 2 n\'est pas bloque', val(2, PAUSED).startswith('false'), val(2, PAUSED))
+# once the game is played, only the one who needs the zoo waits: nobody else is paused, whatever happens to that player
+def goes_on(name): check(name + ' : ni l\'hote ni le PC 2 ne sont en pause', both(PAUSED)[0].startswith('false') and both(PAUSED)[1].startswith('false'), both(PAUSED))
+n = int(val(2, 'MPZ.Link.nSyncs')); lua(1, "return MPZ.Link.Resync()", 3); dt, r = wait(1, "MPZ.Link.State()", 'state=waiting', 90, F); pumpw(F, 3)
+check('l\'hote renvoie le zoo a tous : lui ne s\'arrete pas', val(1, PAUSED).startswith('false'), val(1, PAUSED))
+F.s.close(); dt, r = wait(1, "MPZ.Link.State()", 'state=idle', 150); check('le joueur lent plante pendant le chargement : l\'envoi se termine sans lui', dt is not None, r)
+check('... le PC 2 a bien recharge le zoo', ('syncs=%d' % (n + 1)) in val(2, 'MPZ.Link.State()'), val(2, 'MPZ.Link.State()')); goes_on('... la partie continue')
+# a frozen game: connected but silent; the host lets it go after nWaitMax + 150 seconds
+lua(1, "MPZ.Link.nWaitMax = -110 return 1", 2)
+F = Fake('Fige'); F.hold = True; F.connect(); dt, r = wait(1, "MPZ.Link.State()", 'state=waiting', 120, F); pumpw(F, 3); check('un nouvel arrivant recoit le zoo', dt is not None, r); goes_on('pendant qu\'il charge')
+base = val(1, PARTS); act(2, "sOp='PLACE',sName='FAC_Guest_Toilet',x=20,y=2.25,z=-380"); pumpw(F, 6); check('... ce que le PC 2 construit est chez l\'hote', val(1, PARTS) != base and val(1, PARTS) == val(2, PARTS), both(PARTS))
+act(2, "sOp='DELETE'"); pumpw(F, 5)
+t0 = time.time(); dt, r = wait(1, "MPZ.Link.State()", 'state=idle', 150); check('... il ne repond pas : laisse de cote', dt is not None and time.time() - t0 < 120, ('%.0f s' % (time.time() - t0), r)); goes_on('... ensuite')
 lua(1, "MPZ.Link.nWaitMax = 180 return 1", 2)
-# the host stops waiting itself
-F = Fake('Lent2'); F.hold = True; F.connect()
-dt, r = wait(1, "MPZ.Link.State()", 'state=waiting', 120, F); pumpw(F, 3)
-dt, r = wait(1, WAIT, 'Lent2 charge le zoo (1/2', 120, F); check('« Ne plus attendre » : le PC 2 est pret, seul Lent2 charge', dt is not None, r)
-page(1, ('stopwait',)); time.sleep(2); check('« Ne plus attendre » : le premier clic previent seulement', val(1, PAUSED).startswith('true') and 'confirmer' in val(1, "MPZ.Lobby.tChat[#MPZ.Lobby.tChat].text"))
-page(1, ('stopwait',)); t0 = time.time()
-dt, r = wait(1, PAUSED, 'false', 30); check('« Ne plus attendre » : la partie reprend aussitot', dt is not None, r)
-pumpw(F, 3)
-check('« Ne plus attendre » : le PC 2 n\'a pas ete ecarte', 'session=true' in val(2, 'MPZ.Link.State()') and 'up=true' in val(2, 'MPZ.Link.State()'), val(2, 'MPZ.Link.State()'))
+check('le PC 2 n\'a jamais ete ecarte ni recharge pour les autres', 'session=true' in val(2, 'MPZ.Link.State()') and ('syncs=%d' % (n + 1)) in val(2, 'MPZ.Link.State()'), val(2, 'MPZ.Link.State()'))
 same_parts('fin : pieces identiques')
 print('%d / %d reussis' % (sum(1 for r in RES if r[1]), len(RES)))
