@@ -15,7 +15,7 @@ class Game:
         s.net, s.no, s.steps, s.undone, s.refused, s.key = net, no, [], [], 0, None
         s.L = lupa.LuaRuntime(unpack_returned_tuples=True); s.L.execute('MPZ = {}'); s.L.execute('USM = (function() ' + read('undosync.lua') + ' end)()')
         s.L.globals().py_commit = s.commit
-        s.L.execute('''HD = { US = USM.New("%x"), groupOut = function() end, groupsEnd = function() end } H = {} L = function() end HERE = {} for i = 1, 12 do HERE[i] = "wall" end
+        s.L.execute('''HD = { US = USM.New("%x"), groupOut = function() end, groupsEnd = function() end, stale = function() return false end, goneThere = function() end } H = {} L = function() end HERE = {} for i = 1, 12 do HERE[i] = "wall" end
           exists = function(id) return HERE[id] ~= nil end placementAPI = { GetPartResourceName = function(_, id) return HERE[id] end }
           commit = function(clh) return py_commit(table.concat(clh.t, ",")) end
           newHier = function() return { t = {}, CreateCompositeObject = function() return { GetOBB = function() end, Destroy = function() end } end, DestroyExistingPart = function(self, id) self.t[#self.t + 1] = id return id end,
