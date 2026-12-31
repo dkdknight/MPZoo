@@ -266,6 +266,10 @@ k = back(); k.execute('GO(13) OUTOF("b") GO(40) OUTOF("a") GO(5) OUTOF("c") GO(3
 check('trois animaux renvoyes d\'un coup dans leur enclos, sortis l\'un apres l\'autre : tous partages, chacun une fois', r == 'b a c' and k.eval('M.tArrivalWait == nil and not M.bHandoffPending'), (r, k.eval('table.concat(LOGS, " / ")')))
 k = back(); k.execute('OUTOF("a") OUTOF("b") OUTOF("c") GO(5)'); r = k.eval('table.concat(GIVEN, " ")'); check('... tous la tout de suite : partages ensemble', r == 'a+b+c' and k.eval('M.tArrivalWait == nil'), r)
 k = back(); k.execute('OUTOF("b") GO(400)'); r = k.eval('table.concat(GIVEN, " ")'); check('... deux qu\'aucun soigneur ne peut ramener : l\'autre est partage, eux restent en reserve, le zoo n\'est pas envoye', r == 'b' and k.eval('M.tArrivalWait == nil and not M.bHandoffPending and OUT[#OUT] == "HANDOFF|PLACED"'), (r, k.eval('table.concat(OUT, " ")')))
+# placed late, it is in its habitat a while before it is out of its crate: waited for, the zoo was sent to everybody at that moment (two PCs, 31/12/2026)
+k = back(); k.execute('MPZ.tHubBack = nil M.tArrivalWait.tGuids = { "z" } CRATE = true local f = MPZ.Twin.NotYet MPZ.Twin.NotYet = function(t) return CRATE and t[1] or f(t) end GO(400) HERE.z = true GO(150)')
+r = [k.eval('table.concat(GIVEN, " ")'), k.eval('M.tArrivalWait ~= nil and not M.bHandoffPending')]; k.execute('CRATE = nil GO(5)'); r.append(k.eval('table.concat(GIVEN, " ")'))
+check('pose apres sept minutes, encore dans sa caisse : attendu, puis partage seul, le zoo n\'est pas envoye', r == ['', True, 'z'] and k.eval('M.tArrivalWait == nil and not M.bHandoffPending'), (r, k.eval('table.concat(LOGS, " / ")')))
 # ---- the same animal taken out of storage in several games (the host's zoo comes to each with what is in its storage)
 S = [game(1000, False), game(5000, True), game(8000, True)]; HAB = {0: 1900, 1: 5900, 2: 8900}; SAID = {}
 def put(i, g, hab=0, x=2, store=False):

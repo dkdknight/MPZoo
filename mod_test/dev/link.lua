@@ -846,7 +846,8 @@ M.WatchArrivalWait = function()
       return
     end
   end
-  if not bDone and bLate and t - w.t0 > 300 and t - (w.tListed or -999) > 90 and t - w.t0 < 1800 then
+  if not bDone and bLate and t - w.t0 > 300 and t - w.t0 < 1800 then
+    if t - (w.tListed or -999) <= 90 then return end   -- (in its habitat, not out of its crate yet: the others know they wait)
     if not w.tLate then
       L("the new animals are not in their habitat after 5 minutes: they are shared when they are")
       announce("Vos nouveaux animaux ne sont pas encore dans leur enclos : ils seront partagés dès qu'ils y seront.", "Your new animals are not in their habitat yet: they are shared as soon as they are.")
