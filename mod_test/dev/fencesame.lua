@@ -51,15 +51,20 @@ local function places(Y)
       if okP and type(tOn) == "table" and next(tOn) == nil then add("fence post", d.vPos, f3(d.vPos) .. ">" .. f3(d.vPos)) end
     end
   end
-  pcall(function()
-    for _, e in ipairs(W.habitat:GetHabitats() or {}) do
-      if W.habitat:IsHabitatBoundaryComplete(e) then
+  -- (one habitat a frame: all of them at once was felt in a big zoo. One that went meanwhile is left out)
+  local bStop = false
+  for _, e in ipairs(W.habitat:GetHabitats() or {}) do pcall(function()
+      local bIs = false
+      for _, x in ipairs(W.habitat:GetHabitats() or {}) do if x == e then bIs = true break end end
+      if bIs and W.habitat:IsHabitatBoundaryComplete(e) then
         for _, x in pairs(W.habitatboundary:GetBoundaryObjectsForHabitat(W.habitat:GetHabitatIDFromEntityID(e)) or {}) do
           if type(x) == "table" then for o in pairs(x) do if type(o) ~= "number" and type(o) ~= "string" then fence(o) end end end
         end
       end
-    end
-  end)
+    end)
+    if Y() or MPZ.FenceSync and MPZ.FenceSync.Still and not MPZ.FenceSync.Still() then bStop = true break end
+  end
+  if bStop then return nil end
   -- ... and the ones that close no habitat, which are in no list of the game: looked for all over the map
   if W.spatial and W.spatial.CylinderQuery then
     local V = require("Vector3")
@@ -80,6 +85,7 @@ local function places(Y)
   return t
 end
 local function sums(t)
+  if t.r then return t.r end   -- (worked out once for each look)
   local r = {}
   for i = 0, HEAPS - 1 do
     local n = 0
@@ -87,6 +93,7 @@ local function sums(t)
     for _, x in ipairs(t[i]) do n = (n + hash(string.format("%s@%d,%d,%d,%d,%d", x[1], math.floor(x[2] * 10 + 0.25), math.floor(x[3] * 10 + 0.25), math.floor(x[4] * 10 + 0.25), math.floor(x[6] * 10 + 0.25), math.floor(x[7] * 10 + 0.25)))) % 1000000007 end
     r[i + 1] = #t[i] .. "/" .. n
   end
+  t.r = r
   return r
 end
 local tNow, tOk, tBad = nil, {}, {}
@@ -157,10 +164,9 @@ H.FSUMA = function(a)
   M.sLast = string.format("%d fence(s) missing here, %d here only, e.g. %s at %.1f %.1f %.1f", #tMissing, #tExtra, p[1], p[2], p[3], p[4])
   L(M.sLast)
   if bTold then
-    tOk[i] = sSum .. " " .. sMine   -- (asked for once, not every minute)
     -- (told how it looks, this game had nothing to change: they are the same, but for what is measured here)
-    if not bDid then L("... nothing to change there: they count as the same") return "OK|FSUMA" end
-    if MPZ.Drift and MPZ.Drift.bAuto and MPZ.Drift.Ask then MPZ.Drift.Ask("fences: " .. M.sLast) end
+    if not bDid then tOk[i] = sSum .. " " .. sMine L("... nothing to change there: they count as the same") return "OK|FSUMA" end
+    if MPZ.Drift and MPZ.Drift.bAuto and MPZ.Drift.Ask then if MPZ.Drift.Ask("fences: " .. M.sLast) then tOk[i] = sSum .. " " .. sMine end end   -- (asked for once, not every minute; not now: at a later look)
     return "OK|FSUMA"
   end
   for s, f in pairs(tAt) do f.n, f.t = f.n + 1, now() M.tFixed[s] = f end

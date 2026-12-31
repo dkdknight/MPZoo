@@ -367,7 +367,7 @@ local function whyOf(s) return (tostring(s or "no reason given"):gsub("[|%c]", "
 local function blueprintSaved() local n = 0 while MPZ.OwnBp and MPZ.OwnBp.bSaving and n < 1500 do n = n + 1 global.coroutine.yield() end end
 -- Only the player who needs the zoo loads it (it has just joined, it asked, its zoo differs): the others and the host play on. The host's
 -- session goes on too: what it knows of the others' games stays, what it knew of that guest's is forgotten (Coop.Rejoin).
-M.tNeed, M.tWhyNeed, M.tNeedLast, M.tFails = {}, {}, {}, {}   -- by slot: when to send it the zoo, why, when it was sent last, loads that failed in a row
+M.tNeed, M.tWhyNeed, M.tNeedLast, M.tFails, M.tDirty = {}, {}, {}, {}, {}   -- by slot: when to send it the zoo, why, when it was sent last, loads that failed in a row
 M.Need = function(k, sWhy, nDelay)
   if M.sRole ~= "host" or not M.tPeers[k] then return end
   M.tWhyNeed[k] = sWhy and whyOf(sWhy) or M.tWhyNeed[k]
@@ -457,7 +457,8 @@ local function hostSync(tOnly)
     local nAct = M.bPartial and MPZ.Coop.Mine()
     okS, bOk, sErr = pcall(function() return lsm():SaveParkToFile(sFileVfs) end)   -- yields until the file is written
     if not M.bPartial or not okS or MPZ.Coop.Mine() == nAct then break end
-    L("something was built during the save" .. (i < 3 and ": saved again" or ", three times: sent as it is"))
+    L("something was built during the save" .. (i < 3 and ": saved again" or ", three times: sent as it is, and compared once it is loaded"))
+    if i == 3 then for _, k in global.ipairs(tTo) do M.tDirty[k] = true end end
   end
   local nSize = N.fsize(sFileOs())
   L(string.format("zoo saved -> %s %s %s, %s bytes, %.2f s", tostring(okS), tostring(bOk), tostring(sErr), tostring(nSize), now() - t0))
@@ -603,7 +604,14 @@ local function onFrame(s, k)
     elseif a[2] == "SAVED" and M.sRole == "guest" then if M.sState == "receiving" then M.tBuf = {} end
     elseif a[2] == "ASK" and M.sRole == "host" then
       if M.Loading(k) then L("guest " .. k .. " is being sent the zoo already") else M.Need(k, not p.bJoins and "guest " .. k .. ": " .. whyOf(a[3]) or nil) end
-    elseif a[2] == "DONE" and M.sRole == "host" then M.tFails[k] = nil syncAnswered(k)
+    elseif a[2] == "DONE" and M.sRole == "host" then
+      M.tFails[k] = nil
+      syncAnswered(k)
+      if M.tDirty[k] then   -- (something was built during its save: its parts, paths and ground are compared with this zoo's)
+        M.tDirty[k] = nil
+        if MPZ.Mend and MPZ.Mend.Force and not MPZ.bNoMend then pcall(MPZ.Mend.Force, k, {}) end
+        if MPZ.Heal and MPZ.Heal.All then pcall(MPZ.Heal.All) end
+      end
     elseif a[2] == "FAILED" and M.sRole == "host" then
       M.sLastError = a[3]
       if M.Loading(k) then syncAnswered(k) failed(k) end
@@ -964,7 +972,7 @@ local function peerLost(k)
   M.tRefused[k] = nil
   L("peer " .. k .. " lost (" .. tostring(sWhy or "no reason given") .. ")")
   M.tPeers[k] = nil
-  M.tNeed[k], M.tWhyNeed[k], M.tNeedLast[k], M.tFails[k] = nil, nil, nil, nil
+  M.tNeed[k], M.tWhyNeed[k], M.tNeedLast[k], M.tFails[k], M.tDirty[k] = nil, nil, nil, nil, nil
   if MPZ.Coop and MPZ.Coop.Forget then pcall(MPZ.Coop.Forget, k) end
   if M.tPlacing then M.tPlacing[k] = nil end
   local bWasUp = M.bUp
@@ -1191,7 +1199,9 @@ M.Tick = function()
   M.Events()
   if M.bUp then
     if t - (M.tKa or 0) > 5 then M.tKa = t N.send("KA") end
-    if M.sState == "waiting for guest" and t - (M.tWaitStart or t) > M.nWaitMax then M.StopWaiting("loading took more than " .. M.nWaitMax .. " s") end
+    -- (nobody waits while the game goes on: that guest has its own five minutes, and tells when they are over)
+    local nMax = M.nWaitMax + (M.bPartial and 150 or 0)
+    if M.sState == "waiting for guest" and t - (M.tWaitStart or t) > nMax then M.StopWaiting("loading took more than " .. nMax .. " s") end
   end
   for k, p in global.pairs(M.tPeers) do
     if M.sState ~= "idle" or not p.tLastRx then p.tLastRx = t

@@ -1354,7 +1354,10 @@ end
 local tPend = {}
 -- a blueprint waits for the parts player k has of it; when that game refused it, there are none to wait for, and what waited behind it goes on
 HD.bpWait = function(k, tNew, sName)
-  for id in pairs(tNew) do HD.newHere(k, id) idsOf(k)[id] = nil end
+  -- (still waiting to go to that player: its parts get their numbers there when it does, trySend)
+  local bLate = false
+  if sName then for _, s in ipairs(tQueue[k] or {}) do if s:sub(1, 10) == "BLUEPRINT|" and s:match("\31(.*)$") == sName then bLate = true end end end
+  for id in pairs(tNew) do HD.aside(k, id) HD.nowNew(k, id, bLate) idsOf(k)[id] = nil end
   HD.numAsk()
   if sName and HD.tBpNo[k .. "|" .. sName] then return end
   local q = bpq(tBpMineOf, k)
@@ -1397,9 +1400,11 @@ HD.goneThere = function(k, id, sKey)   -- player k demolished this part
     for al, w in pairs(HD.tOldNo[k] or {}) do if w.id == id and w.nAsk <= u[id].nAsk - u[id].n then t[al] = { by = sKey, b = true } end end
   else t[id] = { by = sKey } end
 end
-HD.numGiven = function(k, n)   -- player k is about to tell which part has its number n now: whatever had it before is gone there
+HD.numGiven = function(k, sList)   -- player k is about to tell which parts have these numbers of its now: whatever had them before is gone there
   HD.tGone[k] = HD.tGone[k] or {}
-  for id, v in pairs(idsOf(k)) do if v == n then local x = HD.tGone[k][id] HD.tGone[k][id] = { by = x and x.by, b = true } end end
+  local t = {}
+  for n in tostring(sList):gmatch("%d+") do t[math.tointeger(tonumber(n)) or 0] = true end
+  for id, v in pairs(idsOf(k)) do if v and t[v] then local x = HD.tGone[k][id] HD.tGone[k][id] = { by = x and x.by, b = true } end end
 end
 HD.numRead = function(k, id) local e = HD.tGoing[k] and HD.tGoing[k][id] if e and e.n > 0 then e.n = e.n - 1 end end
 HD.nowNew = function(k, id, bWait)   -- a part made a moment ago has this number now (bWait: that player is told later)
@@ -1424,7 +1429,16 @@ HD.untold = function(k, s) HD.ofPlaces(s, function(id) HD.nowNew(k, id, true) en
 HD.numAsk = function()   -- (just before what tells the number)
   HD.bNumHold = nil
   local t = HD.tNumAsk
-  if t[1] then HD.tNumAsk = {} for _, x in ipairs(t) do N.send_to(x.k, "OK|NUM|" .. x.id) end end
+  if not t[1] then return end
+  HD.tNumAsk = {}
+  local q = {}   -- (up to 200 numbers in one message: a big blueprint has hundreds)
+  for _, x in ipairs(t) do
+    local l = q[x.k] or {}
+    q[x.k] = l
+    l[#l + 1] = x.id
+    if #l == 200 then N.send_to(x.k, "OK|NUM|" .. table.concat(l, ",")) q[x.k] = nil end
+  end
+  for k, l in pairs(q) do N.send_to(k, "OK|NUM|" .. table.concat(l, ",")) end
 end
 HD.delGoes = function(k, s)
   if s:sub(1, 7) ~= "DELETE|" then return end
@@ -1498,7 +1512,7 @@ local function trySend(k, s)   -- true: gone (or lost for good), false: it has t
   end
   local tP = tPend[k] or {}
   local bBp = #bpq(tBpMineOf, k) > 0   -- a blueprint whose parts that peer has not told yet
-  local function num(id, sNone) if HD.isGone(k, tonumber(id)) then bGone = bGone or sNone == nil return sNone or "?", true end local t = theirId(k, id) if t then return tostring(t) end if tP[tonumber(id)] or bBp then bWait = true else bMissing = sNone == nil or bMissing end return sNone or "?" end
+  local function num(id, sNone) if HD.isGone(k, tonumber(id)) then bGone = bGone or sNone == nil return sNone or "?", true end local t = theirId(k, id) if t then return tostring(t) end if tP[tonumber(id)] or bBp and not (HD.tOldNo[k] and HD.tOldNo[k][tonumber(id)]) then bWait = true else bMissing = sNone == nil or bMissing end return sNone or "?" end
   -- \1id\2: without it the message means nothing. \3id\4: only that setting, or that item of a list, is dropped
   local bList, nNone = s:sub(1, 6) == "PARTS|", 0
   local sK = s:gsub("\5(%d+)\6", function(id) return num(id, "0") end):gsub("\3(%d+)\4", function(id) local r, b = num(id, "0") if r == "0" and not b then nNone = nNone + 1 end return r end):gsub("\1(%d+)\2", function(id) return num(id) end)
@@ -1524,6 +1538,8 @@ local function trySend(k, s)   -- true: gone (or lost for good), false: it has t
     if bList or bChunks then for id in s:gmatch("PLACE\29(%d+)\29") do tP[tonumber(id)] = api.time.GetTotalTimeUnscaled() end end
   end
   HD.ofPlaces(s, function(id) HD.nowNew(k, id) end)
+  local sBp = s:sub(1, 10) == "BLUEPRINT|" and s:match("\31(.*)$")
+  if sBp then for _, t in ipairs(bpq(tBpMineOf, k)) do if HD.tBpName[t] == sBp then for id in pairs(t) do HD.nowNew(k, id) end end end end
   if HD.tNumAsk[1] and not HD.bNumHold then HD.numAsk() end
   if tDel then local q = HD.tDelOut[k] or {} HD.tDelOut[k] = q q[#q + 1] = tDel HD.delDone(k, tNo) end
   L("send to " .. k .. " " .. sK:sub(1, 400) .. " -> " .. tostring(N.send_to(k, sK)))
@@ -1662,7 +1678,7 @@ HD.kindsOf = function(sNames)
 end
 -- to one peer only, in its turn. bKey: a change with a name of its own (undosync.lua)
 HD.tell = function(k, s, bKey)
-  if bKey then local x = HD.US:Key() HD.kind(x, s) s = s .. "\31" .. x end
+  if bKey then local x = type(bKey) == "string" and bKey or HD.US:Key() HD.kind(x, s) s = s .. "\31" .. x end   -- (a string: that name, heal.lua)
   local q = tQueue[k]
   if q then HD.ofPlaces(s, function(id) HD.aside(k, id) HD.nowNew(k, id, true) end) end
   HD.delGoes(k, s)
@@ -3480,6 +3496,22 @@ H.BLUEPRINT = function(a)
 end
 -- IDMAP|myId:senderId,...  the sender matched the parts of a blueprint it placed with the ones created here
 -- IDS|ASK   IDS|LIST|names|id,name,x,y,z;...   IDS|MAP|host's id:guest's id,...  (0: none; the others are the same)   IDS|SAME (tests)
+-- The numbers of the zoo player k has loaded are known. tFile: numbers of that zoo. What was demolished here since and gave its number to another part
+-- goes by a number of its own in what waits (HD.aside): that one gets the number of the file, and the new part none yet.
+HD.oldMapped = function(k, tFile, fnTheirs)
+  local t, l = idsOf(k), {}
+  for al in pairs(HD.tOldNo[k] or {}) do l[#l + 1] = al end
+  table.sort(l)
+  local tDone = {}
+  for _, al in ipairs(l) do
+    local id = HD.tOldNo[k][al].id
+    if t[al] == nil then
+      if tFile[id] and not tDone[id] then t[al] = fnTheirs(id) or false else t[al] = false end   -- (false: that game never had it)
+      tDone[id] = true
+    end
+  end
+  return tDone
+end
 H.IDS = function(a)
   local k = nFrom
   if a[2] == "ASK" then
@@ -3488,12 +3520,16 @@ H.IDS = function(a)
   elseif a[2] == "LIST" and MPZ.sCoopPeer and not tMapped[k] then
     local r, nLost = pairParts(a[3] or "", a[4] or "", tStartParts)
     local t, x, n = idsOf(k), {}, 0
+    local tFile, tOf = {}, {}
+    for _, p in ipairs(tStartParts) do tFile[p.id] = true end
+    for id, mine in pairs(r) do if mine then tOf[mine] = id end end
+    local tNew = HD.oldMapped(k, tFile, function(id) return tOf[id] end)
     for id, mine in pairs(r) do
-      if mine and t[mine] == nil then t[mine] = id end
+      if mine and t[mine] == nil and not tNew[mine] then t[mine] = id end
       if mine ~= id then x[#x + 1] = id .. ":" .. (mine or 0) end
       n = n + 1
     end
-    for _, p in ipairs(tStartParts) do if t[p.id] == nil then t[p.id] = false end end   -- only here
+    for _, p in ipairs(tStartParts) do if t[p.id] == nil and not tNew[p.id] then t[p.id] = false end end   -- only here
     tMapped[k] = "map"
     L("part numbers: " .. n .. " of the host's, " .. #x .. " differ, " .. nLost .. " without a pair here")
     N.send_to(k, "IDS|MAP|" .. table.concat(x, ","))
@@ -3501,9 +3537,12 @@ H.IDS = function(a)
   elseif (a[2] == "MAP" or a[2] == "SAME") and not MPZ.sCoopPeer then
     local t, tDiff, n = idsOf(k), {}, 0
     for id, theirs in (a[3] or ""):gmatch("(%d+):(%d+)") do tDiff[tonumber(id)] = tonumber(theirs) n = n + 1 end
+    local tFile = {}
+    for _, p in ipairs(HD.tPartsFor[k] or tStartParts) do tFile[p.id] = true end
+    local tNew = HD.oldMapped(k, tFile, function(id) local d = tDiff[id] return d ~= 0 and (d or id) end)
     for _, p in ipairs(HD.tPartsFor[k] or tStartParts) do
       local d = tDiff[p.id]
-      if t[p.id] == nil then if d == 0 then t[p.id] = false else t[p.id] = d or p.id end end
+      if t[p.id] == nil and not tNew[p.id] then if d == 0 then t[p.id] = false else t[p.id] = d or p.id end end
     end
     tMapped[k] = "map"
     L("part numbers of peer " .. k .. ": " .. n .. " differ")
@@ -4404,6 +4443,9 @@ do
   t.from = function() return nFrom end
   t.lakesOff = function() return gt.CheckLakesMode_Off end
   t.tell = HD.tell
+  -- a name for what heal.lua gives. A refusal of it is no news: it looks again by itself, and tells when it gives up
+  t.tKeys = {}
+  t.key = function() local x = HD.US:Key() t.tKeys[x] = true return x end
   t.uncovered = HD.uncovered
   MPZ.Coop.Look = t
 end
@@ -4632,13 +4674,17 @@ HD.fenceSaid = function(k, sKey)
   return false
 end
 -- a guest could not make all of what it was told, or the host could not tell it: once more, then that guest gets the zoo
-HD.tFenceOdd = {}
+HD.tFenceOdd, HD.tFenceSent = {}, {}
 HD.fenceOdd = function(k, sPos)
   local s, now = tostring(k) .. "|" .. tostring(sPos), api.time.GetTotalTimeUnscaled()
   local t = HD.tFenceOdd
   for x, n in pairs(t) do if now - n > 600 then t[x] = nil end end
   if sPos and sPos ~= "" and not t[s] then t[s] = now HD.fenceAsk(k, sPos) return end
   t[s] = nil
+  -- (the zoo was sent for these very places already, and it is still so: once more would not help)
+  local u = HD.tFenceSent
+  if u[s] and now - u[s] < 1800 then L("fence: still not the same for guest " .. tostring(k) .. " after a load, left as it is") return end
+  u[s] = now
   HD.uncovered("the fences could not be made the same", k)
 end
 -- (called by the host for what a guest asked, with the answer it gets. A fence the game refuses is taken back by that guest: HD.takeBack)
@@ -5450,7 +5496,7 @@ HD.fencePlan = function(a)   -- the change that makes it so (nil: it is), or fal
     tRemQ[#tRemQ + 1] = enc("Q" .. v3(x.d.vBasePosStart) .. ">" .. v3(x.d.vBasePosEnd))
     if bGate then tRemG[#tRemG + 1] = enc("A" .. v3(x.d.oAttachedProp:GetAllData().vPos)) end
     tLoose[#tLoose + 1], tLoose[#tLoose + 2] = x.d.vBasePosStart, x.d.vBasePosEnd
-    for _, p in pairs({ x.d.oStartControlPost, x.d.oEndControlPost }) do tAll.add(p) for _, q in ipairs(hb:GetPanelsConnectedToControlPost(p) or {}) do tAll.add(q) end end
+    for _, p in pairs({ x.d.oStartControlPost, x.d.oEndControlPost }) do tAll.add(p) if HD.postIn(p) then for _, q in ipairs(hb:GetPanelsConnectedToControlPost(p) or {}) do tAll.add(q) end end end   -- (the game is not asked about a post that is gone)
   end
   local tItems = {}
   for sItem in ((a[2] or "") .. "\30"):gmatch("(.-)\30") do
@@ -5528,7 +5574,12 @@ H.FENCEFIX = function(a)
   local t = HD.fencePlan(a)
   if t and MPZ.FenceSame then MPZ.FenceSame.nChanged = (MPZ.FenceSame.nChanged or 0) + 1 end
   if t == false then return "REFUSED|FENCEFIX|not understood" end
-  local r = t and tostring(applyBarrier(t, false)):gsub("|BARRIER", "|FENCEFIX", 1) or "OK|FENCEFIX|0"
+  local r = "OK|FENCEFIX|0"
+  if t then
+    local ok, x = pcall(applyBarrier, t, false)
+    r = ok and tostring(x):gsub("|BARRIER", "|FENCEFIX", 1) or "REFUSED|FENCEFIX|error " .. tostring(x):gsub("[|%c]", " "):sub(1, 200)
+    if r:sub(1, 8) == "REFUSED|" then return r .. "|odd|" .. tostring(a[4] or "") end
+  end
   if r:sub(1, 3) == "OK|" and (t or HD.bFenceOdd) then HD.fenceEnd() end
   if r:sub(1, 3) == "OK|" and r:sub(-4) == "|odd" then return r .. "|" .. tostring(a[4] or "") end   -- (HD.fenceOdd)
   return r
@@ -6200,8 +6251,8 @@ local function forward(a, res, nFromK)
   elseif c == "BLUEPRINT" then
     -- the parts it made here, to match with the ones each other guest reports
     local new = HD.placesOf(tostring(res):match("^OK|BLUEPRINT|([^|]*)"))
-    for _, k in ipairs(tOthers) do HD.bpWait(k, new, sName) end
     out(sRest(1), nFromK)
+    for _, k in ipairs(tOthers) do HD.bpWait(k, new, sName) end   -- (after it: whether it waits is known then)
   else
     out(sRest(1), nFromK)
   end
@@ -6291,9 +6342,10 @@ HD.atTools(function()
           elseif tReply[a[1]] then
             -- answer to one of our own actions: count it, and learn the peer's id of a part we placed
             tStats[tReply[a[1]]] = tStats[tReply[a[1]]] + 1
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and a.sKey and HD.LK.tKeys[a.sKey] then L("a repair guest " .. k .. " could not make: " .. s:sub(1, 120)) a[2] = "HEALED" end
             if a[2] == "DELETE" then local q = HD.tDelOut[k] if q and q[1] then HD.delDone(k, table.remove(q, 1)) end
-            elseif a[2] == "NUM" then HD.numGiven(k, tonumber(a[3])) N.send_to(k, "OK|NUMA|" .. tostring(a[3]))
-            elseif a[2] == "NUMA" then HD.numRead(k, tonumber(a[3]) or 0) end
+            elseif a[2] == "NUM" then HD.numGiven(k, a[3]) N.send_to(k, "OK|NUMA|" .. tostring(a[3]))
+            elseif a[2] == "NUMA" then for n in tostring(a[3]):gmatch("%d+") do HD.numRead(k, math.tointeger(tonumber(n)) or 0) end end
             -- an undo the other game could not do (it loaded the zoo again since: its own history is empty): this game's zoo is shared
             if a[2] == "BLUEPRINT" and (a[1] == "REFUSED" or a[1] == "ERROR") then HD.bpNone(k, a.sKey) end
             if a[2] == "BLUEPRINT" and (a[1] == "REFUSED" or a[1] == "ERROR") and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a blueprint the other game could not place (" .. tostring(a[3]) .. ")", k) end
@@ -6344,8 +6396,8 @@ HD.atTools(function()
             if a[2] == "BARRIER" and (a[1] == "ERROR" or s:find("|odd", 1, true)) then
               if not MPZ.sCoopPeer and not HD.fenceSaid(k, a.sKey) then uncovered("a fence the other game could not build: " .. s:sub(1, 80), k) end
             elseif a[1] == "REFUSED" and a[2] == "BARRIER" and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a fence the other game could not build: " .. s:sub(1, 80), k) end
-            if a[1] == "OK" and a[2] == "FENCEFIX" and a[#a - 1] == "odd" and not MPZ.sCoopPeer then HD.fenceOdd(k, a[#a]) end
-            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "FENCEFIX" and a[3] ~= "synchronising" then uncovered("the fences could not be made the same: " .. s:sub(1, 80), k) end
+            if a[2] == "FENCEFIX" and a[#a - 1] == "odd" and not MPZ.sCoopPeer then HD.fenceOdd(k, a[#a])
+            elseif (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "FENCEFIX" and a[3] ~= "synchronising" then uncovered("the fences could not be made the same: " .. s:sub(1, 80), k) end
             if a[2] == "PLACE" and tonumber(a[3]) then
               if a[1] == "OK" then HD.told(k, tonumber(a[3]), tonumber(a[4])) end
               answered(k, { tonumber(a[3]) })
@@ -6396,7 +6448,7 @@ HD.atTools(function()
             coBat = nil
             L("reply " .. tostring(res) .. " (" .. #ba.tA .. " edits in one change)")
             for _, x in ipairs(ba.tA) do
-              N.send_to(ba.k, tostring(res))
+              N.send_to(ba.k, HD.answer(x, res))   -- (with its name, so that the other knows where to look)
               local okF, errF = pcall(forward, x, res, ba.k)
               if not okF then L("forward error " .. tostring(errF)) end
             end
@@ -6434,7 +6486,8 @@ MPZ.Coop.Rejoin = function(k)
   L("guest " .. k .. " loads the zoo: " .. #HD.tPartsFor[k] .. " parts in it")
 end
 HD.forgetOf = function(t, k, sMark) for x in pairs(t) do if x:sub(1, #tostring(k) + 1) == k .. sMark then t[x] = nil end end end
-MPZ.Coop.Forget = function(k) HD.tPartsFor[k], HD.tBackOf[k] = nil, nil HD.forgetOf(HD.tBpNo, k, "|") HD.forgetOf(HD.tRefused, k, "/") HD.forgetOf(HD.tFixSent, k, "/")
+MPZ.Coop.Forget = function(k) HD.tPartsFor[k], HD.tBackOf[k] = nil, nil HD.forgetOf(HD.tBpNo, k, "|") HD.forgetOf(HD.tRefused, k, "/") HD.forgetOf(HD.tFixSent, k, "/") HD.forgetOf(HD.tFenceOdd, k, "|") HD.forgetOf(HD.tFenceSent, k, "|")
+  if MPZ.Heal and MPZ.Heal.Forget then MPZ.Heal.Forget(k) end
   if MPZ.Mend and MPZ.Mend.tForce then MPZ.Mend.tForce[k] = nil end if MPZ.PlumbSync and MPZ.PlumbSync.tWait then MPZ.PlumbSync.tWait[k] = nil end
   HD.tGone[k], HD.tGoing[k], HD.tDelOut[k], HD.tOldNo[k], HD.tOldAns[k], HD.tEver[k], HD.tSeen[k] = nil, nil, nil, nil, nil, nil, nil
   for i = #HD.tNumAsk, 1, -1 do if HD.tNumAsk[i].k == k then table.remove(HD.tNumAsk, i) end end

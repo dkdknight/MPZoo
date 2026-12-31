@@ -21,7 +21,7 @@ local W = setmetatable({ spatial = { Flag_HabitatBoundary = 1, CylinderQuery = f
 api = { world = { GetWorldAPIs = function() return W end }, time = { GetTotalTimeUnscaled = function() return NOW end, GetTotalTime = function() return NOW end },
   undo = { IsBusy = function() return false end }, task = { Spawn = function(f) TASKS[#TASKS + 1] = coroutine.create(f) return 1 end, YieldFrame = function() coroutine.yield() return false end } }
 TASKS = {}
-MPZ = { log = function() end, sCoopPeer = PEER, tTasks = {}, Drift = { bAuto = true, Ask = function(s) ASKED = ASKED + 1 end }, Link = {},
+MPZ = { log = function() end, sCoopPeer = PEER, tTasks = {}, Drift = { bAuto = true, Ask = function(s) ASKED = ASKED + 1 return not NOTNOW end }, Link = {},
   Coop = { H = {}, N = { send = function(s) SENT[#SENT + 1] = s end }, From = function() return 1 end, FenceAsk = function(k, s) assert(k == 1) TOLD = s ALL = (ALL or 0) + 1 SENT[#SENT + 1] = "FIX|" end } }
 function frame() NOW = NOW + 0.1 for _, c in ipairs(TASKS) do if coroutine.status(c) ~= "dead" then local ok, e = coroutine.resume(c) if not ok then error(e) end end end end
 function recv(s) local a = {} for p in (s .. "|"):gmatch("(.-)|") do a[#a + 1] = p end local h = MPZ.Coop.H[a[1]] return h and h(a) end

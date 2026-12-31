@@ -21,6 +21,7 @@ function points(s) local t = {} for x, y, z in s:gmatch("([^,;]+),([^,;]+),([^,;
 local HD = { calm = function() end, from = function() return FROM end, lakesOff = function() return 0 end, lakesAsk = function() ASKED = (ASKED or 0) + 1 end,
   lakes = function() local r = {} for _, l in ipairs(LAKES) do r[#r + 1] = string.format("%.1f,0.0,%.1f,%.1f", l.x, l.z, l.l or 1) end table.sort(r) return table.concat(r, ";") end,
   volUnder = function(x, y, z) local p = pathAt(x, z) if p then return p, p.y end end, outPts = function() return "0,0,0" end,
+  key = function() NKEY = (NKEY or 0) + 1 return "h:" .. NKEY end,
   tell = function(k, s, b) if not b and s:sub(1, 5) ~= "HEAL|" and s ~= "CKPT" and s:sub(-2) ~= "|+" then error("without a name: " .. s) end SENT[#SENT + 1] = s end, uncovered = function(s, k) TOLD[#TOLD + 1] = s WHO = k end, settle = function() SETTLED = (SETTLED or 0) + 1 end,
   volPrint = function(s) local r, no, names = {}, {}, {} for _, p in ipairs(points(s)) do for i = -3, 3 do for j = -3, 3 do local x, z = p.x + i * 0.9 + 0.07, p.z + j * 0.9 + 0.07 local q = pathAt(x, z)
       if q and not no[q.s] then names[#names + 1] = q.s no[q.s] = #names end r[#r + 1] = (q and string.format("%.2f!%d", q.y, no[q.s]) or ".") .. string.format("@%.2f", ground(x, z)) end end end
@@ -29,7 +30,7 @@ local HD = { calm = function() end, from = function() return FROM end, lakesOff 
 local math_, f = math, function() end
 do local HD_ = HD HD = HD_ --[[SPOTS]] end
 MPZ = { log = function(s) LOG[#LOG + 1] = s end, sCoopPeer = PEER, tTasks = {}, Coop = { Look = HD, tStats = {}, H = {}, N = { send = function(s) SENT[#SENT + 1] = s end }, ChunkAt = function(v) return pathAt(v.x, v.z) end },
-  Link = { tPeers = { {}, {} }, Loading = function() return LOADING end } }
+  Link = { tPeers = { {} }, Loading = function() return LOADING end } }
 MPZ.Coop.tInject = {}
 local H = MPZ.Coop.H
 H.PATH = function(a) if NOPATH then return "REFUSED|PATH" end local p, q = points(a[2])[1], points(a[3])[1] path(p.x, q.x, p.y, p.z, a[4]) return "OK|PATH" end
@@ -143,6 +144,11 @@ p = Pair(); p.g[1].execute('NOPATH = true'); p.H.execute('path(0, 20, 0, 0, "sto
 check('a path that never reached a guest: seen once nobody builds, laid again', k == 0 and p.zoo(0, AT) == p.zoo(1, AT) and not p.told(), (k, p.seen))
 k = len(p.seen); p.run(); check('... and not looked at again', len(p.seen) == k, len(p.seen) - k)
 p = Pair(); p.both('path(0, 20, 0, 0, "stone")'); p.H.eval('MPZ.Coop.Look.touched')(PATH(0, 20, 0, 'stone')); p.run(); check('... the same everywhere: one look, nothing sent', len(p.seen) == 1 and p.seen[0].startswith('SAMEQ'), p.seen)
+# the question is lost (that guest was in the hub), or somebody always builds
+p = Pair(); p.H.execute('path(0, 20, 0, 0, "stone")'); recv = p.G.globals().recv; p.G.execute('REAL = recv recv = function(s) if s:sub(1, 5) == "SAMEQ" then return nil end return REAL(s) end')
+p.H.eval('MPZ.Coop.Look.touched')(PATH(0, 20, 0, 'stone')); p.run(); k = p.zoo(0, AT) != p.zoo(1, AT); p.G.execute('recv = REAL'); p.run(1200)
+check('a question that was never answered: asked again, and put right', k and p.zoo(0, AT) == p.zoo(1, AT) and not p.told(), p.seen)
+p = Pair(); p.H.execute('path(0, 20, 0, 0, "stone") MPZ.Heal.tShared[1] = { a = 1 } MPZ.Heal.tGaveUp[1] = 1 MPZ.Heal.Forget(1)'); check('a player who left: nothing of it is kept for the next one', p.H.eval('next(MPZ.Heal.tShared) == nil and next(MPZ.Heal.tGaveUp) == nil'))
 p = Pair(); p.H.eval('MPZ.Coop.Look.touched')(PATH(0, 20, 0, 'stone'), 'REFUSED|PATH'); p.run(); check('... a guest path the host refused is never given to anybody', not any(s.startswith('PATH') for s in p.seen), p.seen)
 p = Pair(); p.H.execute('path(0, 20, 0, 0, "stone") MPZ.bNoHeal = true'); p.H.eval('MPZ.Coop.Look.touched')(PATH(0, 20, 0, 'stone')); p.run(); check('switched off: nothing is asked', not p.seen, p.seen)
 # coop.lua: what the other game answers goes there first, the zoo is only shared without it
