@@ -5240,6 +5240,101 @@ MPZ.Coop.LocalBarrier = function(sMsg, fnEdit)
     end
   end)
 end
+-- PANELS THAT HAVE LOST A POST, saved in a zoo played with an older version: whoever changed a fence joined to one of them stopped the game, the
+-- game's own fence tool too (27/12/2026). The host looks for them once a minute, when nothing else is going on, and makes them again with a post at
+-- each end. A message like any other fence, passed on to the guests: every other way tried in the game (the panel changed, deleted by the game's own
+-- function, or the posts next to it worked out again) stopped it.
+HD.brokenFences = function()
+  local V, r, tSeen = require("Vector3"), {}, {}
+  for _, e in ipairs(SPA:CylinderQuery(V:new(0, -200, 0), V:new(0, 500, 0), 3000, SPA.Flag_HabitatBoundary, 0, 65536) or {}) do
+    local ok, bHit, o = pcall(hb.GetBoundaryObjectFromEntity, hb, e)
+    if ok and bHit and o then
+      local d = o:GetAllData()
+      if d.vBasePosStart and d.nEntityID and not tSeen[d.nEntityID] then
+        tSeen[d.nEntityID] = true
+        if not HD.postIn(d.oStartControlPost) or not HD.postIn(d.oEndControlPost) then r[#r + 1] = { o = o, d = d } end
+      end
+    end
+  end
+  return r
+end
+HD.mendTick = function()
+  local now, K = api.time.GetTotalTimeUnscaled(), MPZ.Link
+  if now < (HD.tMend or 0) or MPZ.sCoopPeer or MPZ.bFrozen or api.undo.IsPreviewingChangeList() or api.undo.IsBusy() then return end
+  if K and K.sRole and (K.sState ~= "idle" or K.bHold) then return end
+  HD.tMend = now + 60
+  if #HD.brokenFences() > 0 then local q = MPZ.Coop.tInject q[#q + 1] = { k = 0, s = "FENCEMEND" } end
+end
+-- Before the zoo is saved for a guest: a fence that has lost a post is made whole first. It was in the file, and put right some seconds after the guest had
+-- loaded it: the game of a guest that deleted this fence in between stopped (real game, 29/12/2026). -> true: wait. Asked every frame until it says no.
+MPZ.Coop.MendFirst = function()
+  local m = HD.tMendFirst
+  if not m then
+    if #HD.brokenFences() == 0 then return false end
+    HD.tMendFirst = { t = api.time.GetTotalTimeUnscaled() }
+    L("fences: put right before the zoo is saved")
+    MPZ.Coop.tInject[#MPZ.Coop.tInject + 1] = { k = 0, s = "FENCEMEND" }
+    return true
+  end
+  if m.bDone or api.time.GetTotalTimeUnscaled() - m.t > 10 then
+    if not m.bDone then L("fences: not put right in time, the zoo is saved as it is") end
+    HD.tMendFirst = nil
+    return false
+  end
+  return true
+end
+H.FENCEMEND = function()
+  local ok, r = pcall(HD.mend)
+  if HD.tMendFirst then HD.tMendFirst.bDone = true end
+  if not ok then error(r, 0) end
+  return r
+end
+HD.mend = function()
+  if MPZ.sCoopPeer or nFrom ~= 0 then return "REFUSED|FENCEMEND" end
+  local t = HD.brokenFences()
+  local tPosts, tPanels, tOld, tAt, nNew = {}, {}, {}, {}, 0
+  local function postAt(v)
+    for _, x in ipairs(HD.fencesAt(v3(v)).posts) do if fenceAt(x.d.vPos, v) then return x.d.nEntityID end end
+  end
+  for _, x in ipairs(t) do
+    local d = x.d
+    local s = HD.fenceData(x.o, nil)
+    for _, k in ipairs({ "Start", "End" }) do
+      if not HD.postIn(d["o" .. k .. "ControlPost"]) then
+        s = s:gsub("ido" .. k .. "ControlPost=[^;]*;?", "")
+        local v = d["vBasePos" .. k]
+        local sAt = v3(v)
+        if not tAt[sAt] then
+          tAt[sAt] = postAt(v)
+          if not tAt[sAt] then
+            nNew = nNew + 1
+            tAt[sAt] = -900000 - nNew   -- (a number no fence of the game has: the panels name their new post by it)
+            tPosts[#tPosts + 1] = enc({ nEntityID = tAt[sAt], vPos = v, vDir = d["vDir" .. k], nWorldHeight = d["nWorldHeight" .. k], sBoundaryType = d.sBoundaryType })
+          end
+        end
+        s = s:gsub(";$", "") .. ";ido" .. k .. "ControlPost=i" .. string.format("%d", tAt[sAt])
+      end
+    end
+    tPanels[#tPanels + 1] = s
+    tOld[#tOld + 1] = enc("Q" .. v3(d.vBasePosStart) .. ">" .. v3(d.vBasePosEnd))
+  end
+  if #tPanels == 0 then return "OK|FENCEMEND|0" end
+  local sMsg = "BARRIER|" .. table.concat(tPosts, "~") .. "|" .. table.concat(tPanels, "~") .. "||" .. table.concat(tOld, "~") .. "||"
+  L("fences: " .. #tPanels .. " panel(s) without a post are made again: " .. sMsg)
+  local a = {} for x in (sMsg .. "|"):gmatch("(.-)|") do a[#a + 1] = x end
+  local sKey = HD.US:Key()
+  HD.tKeys = { sKey }
+  local ok, r = pcall(applyBarrier, a, false)
+  local bDone = ok and tostring(r):sub(1, 3) == "OK|"
+  if not bDone then HD.tMend = api.time.GetTotalTimeUnscaled() + 600 end   -- (not tried again and again)
+  if not ok then error(r, 0) end
+  if bDone then
+    HD.sKey = sKey out(sMsg) HD.sKey = nil
+    -- (no undo takes it back: the panel would be without its post again, in every game)
+    if type(undo.ClearHistory) == "function" then undo.ClearHistory() end
+  end
+  return (tostring(r):gsub("|BARRIER", "|FENCEMEND", 1))
+end
 -- test helper: applies a message here only, as if the peer had sent it (never call a handler straight from the console: it yields)
 -- Done at the moment of the frame when the game runs its own editing tools, not from a task. The game rebuilds what it draws of
 -- the paths in other threads, and its tools change them at a moment when those are not reading: a change made from a task
@@ -5881,9 +5976,9 @@ HD.atTools(function()
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "PATH" or a[2] == "DELCHUNK" or a[2] == "DELVOL" or a[2] == "OUTLINE") and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a path the other game could not make: " .. s:sub(1, 160)) end
             -- (what a guest asked and the host could not make as asked: the host tells by itself how it looks, HD.fenceAfter)
             if a[2] == "BARRIER" and (a[1] == "ERROR" or s:find("|odd", 1, true)) then
-              if not MPZ.sCoopPeer and not HD.fenceSaid(k, a.sKey) then uncovered("a fence the other game could not build: " .. s:sub(1, 80)) end
-            elseif a[1] == "REFUSED" and a[2] == "BARRIER" and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a fence the other game could not build: " .. s:sub(1, 80)) end
-            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "FENCEFIX" and a[3] ~= "synchronising" then uncovered("the fences could not be made the same: " .. s:sub(1, 80)) end
+              if not MPZ.sCoopPeer and not HD.fenceSaid(k, a.sKey) then uncovered("a fence the other game could not build: " .. s:sub(1, 80), k) end
+            elseif a[1] == "REFUSED" and a[2] == "BARRIER" and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a fence the other game could not build: " .. s:sub(1, 80), k) end
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "FENCEFIX" and a[3] ~= "synchronising" then uncovered("the fences could not be made the same: " .. s:sub(1, 80), k) end
             if a[2] == "PLACE" and tonumber(a[3]) then
               if a[1] == "OK" then idsOf(k)[tonumber(a[3])] = tonumber(a[4]) end
               answered(k, { tonumber(a[3]) })
@@ -5951,6 +6046,7 @@ HD.atTools(function()
       if not co and not bGot and not bHoldNow and not HD.tBat and not sHeld then HD.undoNow() end   -- (nothing waits any more)
       if co or not bGot or bStop or MPZ.bCoopStop or MPZ.nPumpGen ~= nPumpGen then break end
     end
+    if MPZ.nTicks % 60 == 0 then pcall(HD.mendTick) end
     if coroutine.yield() then break end
   end
   -- (a message about the link itself, read but not looked at yet, is not lost with the session)

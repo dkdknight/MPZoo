@@ -24,6 +24,8 @@
   - What somebody else has changed meanwhile is no error any more: what is gone is gone, a post that is missing is made again with its panel, one that somebody has built on stays.
   - A piece of fence that another player takes away does not stay in the hands of the fence tool.
   - After such a moment, what was done before it cannot be undone any more.
+- **Fence panels that have lost a post are repaired.** A zoo saved after a fence went wrong could hold panels with no post at one end. Whoever changed a fence joined to one of
+  them stopped the game. The host looks for them once a minute and before it sends its zoo to a guest, and makes them again with both posts, for everybody. (GMoon777)
 - **Fixed: the species and the subject chosen on an information board, and the reach of an education speaker, reach the other players.** They
   stayed in the game of the player who chose them.
 - **Career: an undo as a stage ends rarely loads the zoo again.** At the end of some stages (the first levels above all) the game forgets what can
