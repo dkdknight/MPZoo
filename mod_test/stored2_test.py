@@ -42,4 +42,7 @@ check('un seul animal de plus, chez les deux', all(x.startswith('%d in' % (int(b
 check('aucun zoo recharge', (syncs(1), syncs(2)) == s0, (s0, syncs(1), syncs(2)))
 ok, r = alike(60); check('les memes animaux des deux cotes', ok, r)
 check('les deux jeux tiennent', alive(1) and alive(2)); same_parts('memes pieces')
+# the animal bought next: the game kept 'back to its habitat' for it, and nothing opened to place it (link.lua, WatchReturn)
+exec(h2[h2.index('BUYJS = '):h2.index('# 2. the host brings')])
+buy_and_place(2, 'de l\'invite, apres la reserve')
 print('%d / %d reussis' % (sum(1 for r in RES if r[1]), len(RES)))
