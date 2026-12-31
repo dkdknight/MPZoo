@@ -9,7 +9,7 @@
 -- too many, and a brush that levels the ground where it is higher or lower (TERRAIN); then it looks again.
 if MPZ.Heal and MPZ.Heal.Uninstall then pcall(MPZ.Heal.Uninstall) end
 local HD, H, N = MPZ.Coop.Look, MPZ.Coop.H, MPZ.Coop.N
-local M = { tJobs = {}, tPaths = {}, tLakeMsg = {}, tGaveUp = {}, tLakeTry = {}, tShared = {}, tLater = {}, tMiss = {}, tWait = {}, nDone = 0, nGiven = 0 }
+local M = { tJobs = {}, tPaths = {}, tLakeMsg = {}, tGaveUp = {}, tLakeTry = {}, tShared = {}, tSaid = {}, tLater = {}, tMiss = {}, tWait = {}, nDone = 0, nGiven = 0 }
 MPZ.Heal = M
 MPZ.nHealGen = (MPZ.nHealGen or 0) + 1
 local nGen = MPZ.nHealGen
@@ -198,6 +198,8 @@ local function over(k, job, bOk, sWhy)
   end
   if not bNew then
     L("guest " .. k .. ": the zoo was sent for these places before, not again")
+    if nT - (M.tSaid[k] or -1e9) < 1800 then return end   -- (told once in a while, not at each thing built beside it)
+    M.tSaid[k] = nT
     if MPZ.Lobby and MPZ.Lobby.Announce then pcall(MPZ.Lobby.Announce, "Un chemin ou le sol reste un peu différent chez un joueur, à un endroit. Le zoo n'est pas renvoyé pour cela.", "A path or the ground stays a little different at one place in a player's zoo. The zoo is not sent again for it.") end
     return
   end
@@ -376,7 +378,11 @@ end
 M.All = function() for _, p in ipairs(tSpots) do p.b = true end end   -- every place built on lately
 M.Later = function(k, tPts, n) local t = M.tLater[k] or {} M.tLater[k] = t if #t < 20 then t[#t + 1] = { t = now() + n, pts = tPts } end end
 -- that player is gone: nothing of it is kept for the next one in its place
-M.Forget = function(k) for _, t in ipairs({ M.tJobs, M.tGaveUp, M.tLakeTry, M.tShared, M.tLater, M.tMiss, M.tWait, tOther }) do t[k] = nil end end
+-- (bLoads: it only gets the zoo again. What it was sent for is remembered, or a difference that no load mends would send it again and again)
+M.Forget = function(k, bLoads)
+  for _, t in ipairs({ M.tJobs, M.tLater, M.tMiss, M.tWait, tOther }) do t[k] = nil end
+  if not bLoads then M.tGaveUp[k], M.tLakeTry[k], M.tShared[k], M.tSaid[k] = nil, nil, nil, nil end
+end
 -- a repair under way is told when something is built where it looks (12 m), or undone
 local function jobsTouched(t) for _, job in pairs(M.tJobs) do if job.bAsked then
   if not t then job.bTouched = true end

@@ -148,6 +148,11 @@ p = Pair(); p.both('path(0, 20, 0, 0, "stone")'); p.H.eval('MPZ.Coop.Look.touche
 p = Pair(); p.H.execute('path(0, 20, 0, 0, "stone")'); recv = p.G.globals().recv; p.G.execute('REAL = recv recv = function(s) if s:sub(1, 5) == "SAMEQ" then return nil end return REAL(s) end')
 p.H.eval('MPZ.Coop.Look.touched')(PATH(0, 20, 0, 'stone')); p.run(); k = p.zoo(0, AT) != p.zoo(1, AT); p.G.execute('recv = REAL'); p.run(1200)
 check('a question that was never answered: asked again, and put right', k and p.zoo(0, AT) == p.zoo(1, AT) and not p.told(), p.seen)
+# a repair that never works: the zoo is sent once. That guest loads it (link.lua forgets its numbers), and it is still so
+p = Pair(); p.G.execute('NOPATH = true'); p.H.execute('path(0, 20, 0, 0, "stone")'); p.start(*AT); p.run(1500); a = len(p.told())
+p.H.execute('MPZ.Heal.Forget(1, true) LOADING = true'); p.run(20); p.H.execute('LOADING = false'); p.run(500); p.start(*AT); p.run(1500); b = len(p.told())
+check('a difference no load mends: the zoo is sent once, not again', (a, b) == (1, 1), (a, b))
+p.H.execute('MPZ.Heal.Forget(1)'); p.start(*AT); p.run(1500); check('... for the next player in that place: as for a new one', len(p.told()) == 2, p.told())
 p = Pair(); p.H.execute('path(0, 20, 0, 0, "stone") MPZ.Heal.tShared[1] = { a = 1 } MPZ.Heal.tGaveUp[1] = 1 MPZ.Heal.Forget(1)'); check('a player who left: nothing of it is kept for the next one', p.H.eval('next(MPZ.Heal.tShared) == nil and next(MPZ.Heal.tGaveUp) == nil'))
 p = Pair(); p.H.eval('MPZ.Coop.Look.touched')(PATH(0, 20, 0, 'stone'), 'REFUSED|PATH'); p.run(); check('... a guest path the host refused is never given to anybody', not any(s.startswith('PATH') for s in p.seen), p.seen)
 p = Pair(); p.H.execute('path(0, 20, 0, 0, "stone") MPZ.bNoHeal = true'); p.H.eval('MPZ.Coop.Look.touched')(PATH(0, 20, 0, 'stone')); p.run(); check('switched off: nothing is asked', not p.seen, p.seen)

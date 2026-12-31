@@ -124,8 +124,7 @@ local function ask(sWhy)
   L("the zoos differ (" .. sWhy .. "), asking the host for its zoo")
   -- (not while this guest's animals from the hub wait to be shared: the host's zoo would erase them)
   local K = MPZ.Link
-  if K and K.sRole == "guest" and not K.tArrivalWait and not K.bHandoffPending and not K.sHandoff and not K.tShareAt and not (MPZ.Twin and MPZ.Twin.tGive) then K.Resync("the zoos differ: " .. sWhy) end
-  return true
+  if K and K.sRole == "guest" and not K.tArrivalWait and not K.bHandoffPending and not K.sHandoff and not K.tShareAt and not (MPZ.Twin and MPZ.Twin.tGive) then K.Resync("the zoos differ: " .. sWhy) return true end
 end
 M.Ask = ask
 MPZ.Coop.H.DRIFT = function(a)

@@ -1539,7 +1539,7 @@ local function trySend(k, s)   -- true: gone (or lost for good), false: it has t
   end
   HD.ofPlaces(s, function(id) HD.nowNew(k, id) end)
   local sBp = s:sub(1, 10) == "BLUEPRINT|" and s:match("\31(.*)$")
-  if sBp then for _, t in ipairs(bpq(tBpMineOf, k)) do if HD.tBpName[t] == sBp then for id in pairs(t) do HD.nowNew(k, id) end end end end
+  if sBp then for _, t in ipairs(bpq(tBpMineOf, k)) do if HD.tBpName[t] == sBp then for id in pairs(t) do idsOf(k)[id] = nil HD.nowNew(k, id) end end end end   -- (the number of the file is an older part's)
   if HD.tNumAsk[1] and not HD.bNumHold then HD.numAsk() end
   if tDel then local q = HD.tDelOut[k] or {} HD.tDelOut[k] = q q[#q + 1] = tDel HD.delDone(k, tNo) end
   L("send to " .. k .. " " .. sK:sub(1, 400) .. " -> " .. tostring(N.send_to(k, sK)))
@@ -1601,7 +1601,7 @@ local function out(s, nExcept)
   if HD.sKey then HD.kind(HD.sKey, s) HD.toldNow(HD.sKey, s) s = s .. "\31" .. HD.sKey end
   if MPZ.bCoopMute then L("MUTED (test of the drift watch): " .. s) return end   -- tests only: makes the two zoos differ on purpose
   tStats.nSent = tStats.nSent + 1
-  HD.nMine = (HD.nMine or 0) + 1   -- (link.lua: was anything changed while the zoo was being saved?)
+  HD.mine(s)
   for _, k in ipairs(peers()) do
     if k ~= nExcept then
       local q = tQueue[k]
@@ -1629,6 +1629,16 @@ HD.partsOnly = function(s, bSets)
     elseif b[1] ~= "PLACE" then return false end
   end
   return true
+end
+-- link.lua: was anything changed while the zoo was being saved? What it was, when that file goes to a guest all the same (MPZ.Coop.tDuring)
+HD.mine = function(s)
+  HD.nMine = (HD.nMine or 0) + 1
+  local t = MPZ.Coop.tDuring
+  if t then
+    for _, id in ipairs(HD.movesOf(tostring(s))) do t[#t + 1] = id end
+    local c = tostring(s):match("^%u+")
+    if c == "SET" or c == "TRACK" or c == "GATE" or c == "TRAINS" or c == "PIPE" or c and c:sub(1, 4) == "RIDE" then t.sOther = c end   -- (compared by nothing)
+  end
 end
 HD.movesOf = function(s)   -- the parts moved, turned or painted by a message (numbers of the host): what no comparison of places shows
   local r = {}
@@ -3058,7 +3068,7 @@ local NP = setmetatable({ send = function(s)
     local bAll = true
     for _, k in ipairs(peers()) do if not tMapped[k] or tQueue[k] then bAll = false end end
     if not bAll then out(s) return #s end
-    HD.nMine = (HD.nMine or 0) + 1
+    HD.mine(s)
   end
   return N.send(s)
 end }, { __index = N })
@@ -4683,7 +4693,10 @@ HD.fenceOdd = function(k, sPos)
   t[s] = nil
   -- (the zoo was sent for these very places already, and it is still so: once more would not help)
   local u = HD.tFenceSent
-  if u[s] and now - u[s] < 1800 then L("fence: still not the same for guest " .. tostring(k) .. " after a load, left as it is") return end
+  if u[s] and now - u[s] < 1800 then L("fence: still not the same for guest " .. tostring(k) .. " after a load, left as it is")
+    if MPZ.Lobby and MPZ.Lobby.Announce then pcall(MPZ.Lobby.Announce, "Une clôture reste un peu différente chez un joueur. Le zoo n'est pas renvoyé pour cela.", "A fence stays a little different in a player's zoo. The zoo is not sent again for it.") end
+    return
+  end
   u[s] = now
   HD.uncovered("the fences could not be made the same", k)
 end
@@ -6476,7 +6489,7 @@ end)
 -- host: guest k is about to load the zoo just saved, while the others keep theirs. What was known of its game is forgotten, the parts the file
 -- holds are noted, and the names this session gave to the staff and the work zones are told before anything else.
 MPZ.Coop.Rejoin = function(k)
-  MPZ.Coop.Forget(k)
+  MPZ.Coop.Forget(k, true)
   HD.tPartsFor[k] = partList()
   for _, x in ipairs({ { "STAFF", MPZ.StaffSync }, { "ZONE", MPZ.ZoneSync } }) do
     local ok, s = pcall(function() return x[2] and x[2].KeysText and x[2].KeysText() end)
@@ -6486,8 +6499,9 @@ MPZ.Coop.Rejoin = function(k)
   L("guest " .. k .. " loads the zoo: " .. #HD.tPartsFor[k] .. " parts in it")
 end
 HD.forgetOf = function(t, k, sMark) for x in pairs(t) do if x:sub(1, #tostring(k) + 1) == k .. sMark then t[x] = nil end end end
-MPZ.Coop.Forget = function(k) HD.tPartsFor[k], HD.tBackOf[k] = nil, nil HD.forgetOf(HD.tBpNo, k, "|") HD.forgetOf(HD.tRefused, k, "/") HD.forgetOf(HD.tFixSent, k, "/") HD.forgetOf(HD.tFenceOdd, k, "|") HD.forgetOf(HD.tFenceSent, k, "|")
-  if MPZ.Heal and MPZ.Heal.Forget then MPZ.Heal.Forget(k) end
+-- bLoads: that player gets the zoo again, and is not gone. What it was sent for is remembered: once more would not help
+MPZ.Coop.Forget = function(k, bLoads) HD.tPartsFor[k], HD.tBackOf[k] = nil, nil HD.forgetOf(HD.tBpNo, k, "|") HD.forgetOf(HD.tRefused, k, "/") HD.forgetOf(HD.tFixSent, k, "/") HD.forgetOf(HD.tFenceOdd, k, "|") if not bLoads then HD.forgetOf(HD.tFenceSent, k, "|") end
+  if MPZ.Heal and MPZ.Heal.Forget then MPZ.Heal.Forget(k, bLoads) end
   if MPZ.Mend and MPZ.Mend.tForce then MPZ.Mend.tForce[k] = nil end if MPZ.PlumbSync and MPZ.PlumbSync.tWait then MPZ.PlumbSync.tWait[k] = nil end
   HD.tGone[k], HD.tGoing[k], HD.tDelOut[k], HD.tOldNo[k], HD.tOldAns[k], HD.tEver[k], HD.tSeen[k] = nil, nil, nil, nil, nil, nil, nil
   for i = #HD.tNumAsk, 1, -1 do if HD.tNumAsk[i].k == k then table.remove(HD.tNumAsk, i) end end
