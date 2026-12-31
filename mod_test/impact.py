@@ -34,7 +34,7 @@ COOP = [    # what the enclosing function of coop.lua, or the changed lines, tel
     (r'takeBack|TAKEBACK|TOOKBACK|HD\.answer|gameNo|wasBack|bpNone', ['back2']),
     (r'BLUEPRINT|matchBlueprints|\bbpq\b', ['bp2a', 'plantgroup']), (r'H\.DELETE|C\.destroyed', ['parts2', 'building2']),
     (r'H\.IDS|H\.IDMAP|newIds|theirId|\blearn\b|\bpid\b', ['ids2', 'multi']), (r'afterPreview|clearUncovered|uncovered', ['planthand5', 'safety']), (r'peerLeft|HD\.gone', ['leave2']),
-    (r'(?i)fence|HD\.mend|MendFirst', ['fence2', 'gate2']), (r'hookGoing|nGoing', ['hub2', 'hubboth']), (r'HD\.heal|spotsOf|toldAt|SAMEQ|volPrint', PATHS + GROUND), (r'putDown|partGone|tLast', ['parts2', 'hand1']),
+    (r'(?i)fence|HD\.mend|MendFirst', ['fence2', 'gate2']), (r'hookGoing|nGoing', ['hub2', 'hubboth']), (r'tLate|IsLate|WatchArrivalWait', ['late2', 'hub2']), (r'WatchReturn|bTakeStored|M\.Returned|BeforeHub', ['stored2']), (r'HD\.heal|spotsOf|toldAt|SAMEQ|volPrint', PATHS + GROUND), (r'putDown|partGone|tLast', ['parts2', 'hand1']),
     (r'HD\.(aside|nowNew|theirs|stale|delGoes|numAsk)', ['ids2', 'parts2', 'multi']),
     (r'habitatNames', ['hub2']), (r'(?i)staff|vendor', ['roster2']), (r'facilit|Facility', ['facility2']),
 ]
