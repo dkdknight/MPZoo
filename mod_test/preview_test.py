@@ -54,6 +54,7 @@ function session()
 """ + und + """
   WATCH = function() MPZ.nTicks = MPZ.nTicks + 1 if MAKING > 0 then MAKING = MAKING - 1 end HD.ticketWatch() end
   _G.acquire = acquire
+  TRACKWATCH = HD.trackWatch
   SLOT = function(pt) return tAlias[pt] end
   RELEASE = function() local co = coroutine.create(release) return function() bRemote = true local ok, e = coroutine.resume(co) bRemote = false if not ok then error(e) end return coroutine.status(co) end end
   HOLD = function(b) if b then bRemote = true acquire() bRemote = false else bRemote = true release() bRemote = false end end
@@ -309,4 +310,21 @@ for nF in (1, 90):
     check('circuit : clic pendant l\'action d\'un autre (%d image) : il attend, puis la piece est posee une fois' % nF, a == 'suspended 0/0' and r == 'dead 1/0', (a, r))
 modes(); g.PIECE(); g.HOLD(True); r = lua('type(undo.GetCommitFailReasons(EDITOR.previewToken))'); check('circuit : les raisons sont toujours une liste', r == 'table', r); g.HOLD(False)
 modes(); g.PIECE(); g.HOLD(True); L.execute('SLOT(EDITOR.previewToken).cl = nil'); g.CLICK(); g.FRAMES(2); g.HOLD(False); r = lua('FRAMES(3)'); check('circuit : l\'apercu ne revient pas : la piece est refusee, l\'editeur continue', r == 'dead 0/1', r)
+# an error in the track editor stops it for good, still on the screen: it is written down and the editor is closed
+L.execute("""
+REQ1, CLOSED, CUR = require, 0, nil
+EDMODE = { Run = function(self) error("the game's own") end }
+GAMERUN = EDMODE.Run
+local UI = { GetModeHelperEntity = function() return "ui" end, SetNewMode = function(s) if s == "Select" then CLOSED = CLOSED + 1 if not STAYS then CUR = nil end end end }
+require = function(s) if s == "Editors.Track.TrackEditMode" then return EDMODE end if s == "Editors.Shared.BaseUIMode" then return UI end return REQ1(s) end
+api.world = api.world or {}
+api.world.GetWorldAPIs = function() return { ModeHelperComponent = { GetCurrentMode = function(_, e) if e == "ui" then return CUR end end } } end
+OPENED = function(fnMain) CLOSED = 0 CUR = { MainRun = fnMain, tActiveData = {} } local m = CUR RUN = coroutine.create(function() EDMODE.Run(m) end) coroutine.resume(RUN) end
+LOOK = function(n) for i = 1, n do coroutine.resume(RUN, 0.1, 0.1) TRACKWATCH() end return CLOSED end""")
+modes(); check('circuit : la boucle de l\'editeur est celle du mod', lua('EDMODE.Run ~= GAMERUN'))
+L.execute('SEEN = 0 OPENED(function() while true do local a = coroutine.yield() if a == 0.1 then SEEN = SEEN + 1 end end end)'); r = lua('LOOK(700)'); check('circuit : un editeur qui marche recoit chaque image et n\'est jamais ferme', r == 0 and lua('SEEN') == 700, (r, lua('SEEN')))
+L.execute('CUR.MainRun = nil CUR.bStopRunning = true CUR.run = coroutine.create(function() end) coroutine.resume(CUR.run)'); r = lua('LOOK(700)'); check('circuit : un editeur que le jeu ferme lui-meme est laisse tranquille', r == 0, r)
+L.execute('OPENED(function() coroutine.yield() error("bad argument") end)'); a = lua('LOOK(19)'); r = lua('LOOK(60)'); check('circuit : un editeur arrete par une erreur est ferme, une fois', a == 0 and r == 1 and lua('CUR') is None, (a, r))
+L.execute('STAYS = true OPENED(function() error("bad argument") end)'); r = lua('LOOK(320)'); check('circuit : s\'il reste, il est ferme de nouveau, pas a chaque image', r == 2, r)
+L.execute('STAYS = nil CUR = nil')
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

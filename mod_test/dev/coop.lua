@@ -1824,6 +1824,45 @@ do
     end)
   end
 end
+-- The track editor works in a coroutine of its own, and an error in there is told to nobody: it stays on the screen, takes no click and no Escape, and
+-- nothing else can be opened until the game is started again. The error is written in the log, and the editor is closed.
+do
+  local ok, T = pcall(require, "Editors.Track.TrackEditMode")
+  local prev = ok and type(T) == "table" and rawget(T, "Run")
+  if type(prev) == "function" then
+    HD.tTrackRun = { T, prev }
+    rawset(T, "Run", function(self)   -- (as the game's own, which does not look at what comes back)
+      self.run = coroutine.create(self.MainRun)
+      local okR, err = coroutine.resume(self.run, self)
+      while okR and coroutine.status(self.run) ~= "dead" do
+        local a, b = coroutine.yield()
+        okR, err = coroutine.resume(self.run, a, b)
+      end
+      if not okR then L("track editor: THE GAME'S TOOL STOPPED: " .. tostring(err)) end
+      while true do coroutine.yield() end
+    end)
+  end
+end
+HD.trackWatch = function()   -- every frame: an editor that has stopped is closed, as the game does when its ride is gone
+  local BU = require("Editors.Shared.BaseUIMode")
+  local bDead = false
+  for _, B in ipairs({ BU, require("Editors.Shared.BaseEditMode") }) do
+    local ok, b = pcall(function()
+      local m = api.world.GetWorldAPIs().ModeHelperComponent:GetCurrentMode(B.GetModeHelperEntity())
+      local cr = type(m) == "table" and rawget(m, "tActiveData") and rawget(m, "run")
+      return type(cr) == "thread" and coroutine.status(cr) == "dead" and not rawget(m, "bStopRunning")
+    end)
+    bDead = bDead or ok and b
+  end
+  if not bDead then HD.nTrackDead = nil return end
+  HD.nTrackDead = (HD.nTrackDead or 0) + 1
+  if HD.nTrackDead % 300 ~= 20 then return end   -- (it may be closing on its own; and once more every few seconds, should it stay)
+  local ok, err = pcall(function() BU.SetNewMode("Select") end)
+  L("track editor: it has stopped, it is closed -> " .. tostring(ok) .. (ok and "" or " " .. tostring(err)))
+  if HD.nTrackDead == 20 and MPZ.Lobby and MPZ.Lobby.Announce then
+    pcall(MPZ.Lobby.Announce, "L'éditeur de rails s'était arrêté : il a été fermé, vous pouvez le rouvrir.", "The track editor had stopped working: it has been closed, you can open it again.", true)
+  end
+end
 rawset(undo, "IsPreviewingChangeList", function(...)
   if bRemote then return tUndoPrev.IsPreviewingChangeList(...) end
   return bSusp or tUndoPrev.IsPreviewingChangeList(...)
@@ -5146,6 +5185,7 @@ HD.atTools(function()
   local sHeld, kHeld, coBat   -- what came behind edits that waited; those edits, while their change is being made
   local coSeen
   while not bStop and not MPZ.bCoopStop and MPZ.nPumpGen == nPumpGen do
+    if HD.trackWatch then pcall(HD.trackWatch) end
     MPZ.nCoopBeat = MPZ.nTicks
     HD.ticketWatch()
     if MPZ.sCoopPeer and not tMapped[1] and MPZ.nTicks % 300 == 1 or MPZ.sCoopPeer and not tMapped[1] and not bAsked then bAsked = true N.send("IDS|ASK") end
@@ -5370,6 +5410,7 @@ MPZ.Coop.Uninstall = function()
   for _, x in ipairs(HD.tRide) do pcall(rawset, x[1], x[2], x[3]) end
   if MPZ.OwnBp then pcall(MPZ.OwnBp.Uninstall) end
   if HD.tTrackTool then pcall(rawset, HD.tTrackTool[1], "CommitPreview", HD.tTrackTool[2]) end
+  if HD.tTrackRun then pcall(rawset, HD.tTrackRun[1], "Run", HD.tTrackRun[2]) end
   if HD.tRoofHook then for k, f in pairs(HD.tRoofHook) do if k ~= "t" then pcall(rawset, HD.tRoofHook.t, k, f) end end HD.tRoofHook = nil end
   for _, x in ipairs(HD.tTrainHook or {}) do pcall(rawset, x[1], x[2], x[3]) end
   for k, f in pairs(HD.tLakePrev or {}) do pcall(rawset, gt, k, f) end

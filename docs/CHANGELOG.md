@@ -9,6 +9,8 @@
   - What a guest did and the host's game could not do (a change of the ground, for instance): that guest loads the host's zoo, and is told that this last action is lost.
     Its zoo used to be handed over, and everybody loaded it.
   - A load that fails is tried twice more, then the players are told. A guest that is in the hub gets the zoo when it is back.
+- **A track editor that has stopped closes by itself.** An error inside the game's track editor left it on the screen, with no click, no Escape and no other tool until the
+  game was started again. It is closed now, the player is told, and it can be opened again. The error is written in the log. (GMoon777)
 - **Fixed: the species and the subject chosen on an information board, and the reach of an education speaker, reach the other players.** They
   stayed in the game of the player who chose them.
 - **Career: an undo as a stage ends rarely loads the zoo again.** At the end of some stages (the first levels above all) the game forgets what can
