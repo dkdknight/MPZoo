@@ -1633,7 +1633,7 @@ end
 -- link.lua: was anything changed while the zoo was being saved? What it was, when that file goes to a guest all the same (MPZ.Coop.tDuring)
 HD.mine = function(s)
   HD.nMine = (HD.nMine or 0) + 1
-  local t = MPZ.Coop.tDuring
+  local t = MPZ.Coop and MPZ.Coop.tDuring
   if t then
     for _, id in ipairs(HD.movesOf(tostring(s))) do t[#t + 1] = id end
     local c = tostring(s):match("^%u+")
