@@ -97,7 +97,12 @@ for script in ('autotest.py', 'autotest2.py', 'autotest3.py'):
     res = [l for l in out.splitlines() if re.match(r'(PASS|FAIL) ', l)]
     k = sum(1 for l in res if l.startswith('PASS'))
     check('%s sur la release' % script, res and k == len(res), '%d / %d' % (k, len(res)))
+    bad = any(l.startswith('FAIL') for l in res)
     for l in res:
-        if l.startswith('FAIL'): print('     ' + l[:200], flush=True)
+        if bad: print('     ' + l[:200], flush=True)   # (all of them: what came before tells why)
+    if bad:   # the logs of both games, which the development setup takes the place of
+        D2 = os.path.join(HERE, 'logs', 'release_fail'); os.makedirs(D2, exist_ok=True)
+        open(os.path.join(D2, script[:-3] + '_pc1.log'), 'wb').write(open(os.path.join(G1, 'MPZoo', 'out.log'), 'rb').read())
+        sh(['scp', '-q', '-o', 'BatchMode=yes', P + ':' + G2.replace('\\', '/') + '/MPZoo/out.log', os.path.join(D2, script[:-3] + '_pc2.log')], timeout=60)
 check('les deux jeux repondent a la fin', alive(1) and alive(2))
 summary(t0)
