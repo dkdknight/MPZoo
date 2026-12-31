@@ -37,6 +37,7 @@ dt, r = wait(2, W, 'sandbox game', 120); check('l\'invite est de retour', dt is 
 say('placement:', lua(2, PLACE_ARR, 4)[0]); time.sleep(20)
 check('l\'echange se termine', rest(300), both(W)); time.sleep(20)
 a = both(ALL); say(a, 'before', b0)
+check('l\'original a quitte la reserve chez les deux', inside() == nS, (nS, a))
 check('un seul animal de plus, chez les deux', all(x.startswith('%d in' % (int(b0[0].split()[0]) + 1)) for x in a), (b0, a))
 check('aucun zoo recharge', (syncs(1), syncs(2)) == s0, (s0, syncs(1), syncs(2)))
 ok, r = alike(60); check('les memes animaux des deux cotes', ok, r)

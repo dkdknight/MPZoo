@@ -19,7 +19,7 @@ EXADD = function(sp, sex, sName, nWait, uid) nSeq = nSeq + 1 EX[nOff + nSeq] = {
 local function an(e) return AN[e] or error("THE GAME STOPS: no animal " .. tostring(e)) end
 ADD = function(t) nSeq = nSeq + 1 local e = nOff + nSeq t.g = t.g or ("guid-" .. e) AN[e] = t return e end
 local A = { CurrentLocationType_Habitat = 1, CurrentLocationType_TradeCentre = 2, CurrentLocationType_Quarantine = 3, CurrentLocationType_VetSurgery = 4, CurrentLocationType_BeingCarried = 5,
-  GetCurrentLocationType = function(_, e) local x = an(e) return x.nLoc or x.bStore and 2 or 1 end, EntityIDToAnimalGUID = function(_, e) return an(e).g end, IsAlive = function(_, e) return not an(e).bDead end, IsAnimalBoxed = function(_, e) return an(e).bBox or false end, IsEscaped = function() return false end,
+  GetCurrentLocationType = function(_, e) local x = an(e) return x.nLoc or x.bStore and 2 or 1 end, EntityIDToAnimalGUID = function(_, e) return an(e).g end, AnimalGUIDToEntityID = function(_, g) for e, x in pairs(AN) do if x.g == g then return e end end end, IsAlive = function(_, e) return not an(e).bDead end, IsAnimalBoxed = function(_, e) return an(e).bBox or false end, IsEscaped = function() return false end,
   GetAssignedHabitatEntityID = function(_, e) return an(e).h end, GetAnimalVisual = function(_, e) an(e) return e end, GetGender = function(_, e) return an(e).nG end, GetAgeStatus = function(_, e) return an(e).bAdult and 1 or 0 end,
   GetSpecies = function(_, e) return an(e).sSpecies end, GetAppearanceColourValue = function(_, e) return an(e).col end, GetAppearancePatternValue = function(_, e) return an(e).pat end, GetName = function(_, e) return an(e).sName end,
   SetName = function(_, e, s) an(e).sName = s end, SetAppearanceColourValue = function(_, e, v) an(e).col = v end, SetAppearancePatternValue = function(_, e, v) an(e).pat = v end,
@@ -27,7 +27,7 @@ local A = { CurrentLocationType_Habitat = 1, CurrentLocationType_TradeCentre = 2
   GetGenes = function(_, e) if not AN[e] then STOPPED = true end local s, r = an(e).sGenes, {} for i, k in ipairs({ "tSize", "tLongevity", "x", "tFertility", "tImmunity" }) do r[k] = {} for j = 1, 12 do r[k][j] = ("ABCD"):sub(s:byte((i - 1) * 12 + j) - 47, s:byte((i - 1) * 12 + j) - 47) end end return r end,
   GetDeadAnimalGUIDsForUI = function() return DEAD or {} end, KillAnimal = function(_, e) an(e).bDead = true DEAD = DEAD or {} DEAD[#DEAD + 1] = an(e).g end, RemoveAnimal = function(_, e) an(e) AN[e] = nil end,
   SetDisableMating = function() end, SetDisableDeath = function() end, SetDisableAgeDeath = function() end, SetEnableEscapes = function() end, SetDisableInfection = function() end, SetDisableInjury = function() end }
-local function all(bHab) local r = {} for e, x in pairs(AN) do if not (bHab and x.bStore) then r[#r + 1] = e end end table.sort(r) return r end
+local function all(bHab) local r = {} for e, x in pairs(AN) do if not (x.bStore and (bHab or STRICT)) then r[#r + 1] = e end end table.sort(r) return r end
 GN = function(s) local r = {} for i, k in ipairs({ "tSize", "tLongevity", "x", "tFertility", "tImmunity" }) do r[k] = {} for j = 1, 12 do r[k][j] = ("ABCD"):sub(s:byte((i - 1) * 12 + j) - 47, s:byte((i - 1) * 12 + j) - 47) end end return r end
 HEX = function(...) return (string.pack("<fff", ...):gsub(".", function(c) return string.format("%02x", c:byte()) end)) end
 W = { animals = A, habitat = { GetHabitats = function() return { nOff + 900 } end, GetAnimalsInHabitat = function(_, h) local r = {} for e, x in pairs(AN) do if x.h == h then r[#r + 1] = e end end return r end },
@@ -292,6 +292,12 @@ N = 3; check('sorti chez l\'hote un instant avant, avec un animal achete : l\'ac
 S[0].execute('for e, a in pairs(AN) do if a.sName == "new-1" then a.bStore, a.h = true, nil end end'); S[1].execute('for e, a in pairs(AN) do if a.sName == "new-1" then AN[e] = nil end end'); S[2].execute('for e, a in pairs(AN) do if a.sName == "new-1" then AN[e] = nil end end')
 take(1, 'new-1', 1); same(); z = zoos(); check('remis en reserve chez l\'hote, puis sorti par un invite : il est la, une fois', one(z, 'new-1', 1), z)
 S[0].execute('LIB.blind = true'); put(1, 'sh-3', 0); S[1].execute('MPZ.Twin.Give({ "sh-3" }, 0, 0)'); go(200); S[0].execute('LIB.blind = nil'); k = S[0].eval('MPZ.Link.tOut["sh-3"] == nil'); check('... un echange qui echoue ne laisse rien derriere lui', k and 'sh-3' not in S[0].eval(WHERE) and S[1].eval('BACK') == 1, (k, S[1].eval('BACK')))
+# the original is still in the host's storage, in no list of animals: it goes once the guest's stands for it (two PCs, 31/12/2026)
+STN = '(function() local n = 0 for _, a in pairs(AN) do if a.bStore then n = n + 1 end end return n end)()'
+for L in S: L.execute('STRICT = true')
+N = 4; put(0, 'sh-9', 0, 2, True); put(0, 'sh-other', 0, 2, True); b = S[0].eval(STN); take(1, 'sh-9', 1); same(); z = zoos()
+check('sorti par un invite : l\'original quitte la reserve de l\'hote, les autres y restent', one(z, 'sh-9', 1) and S[0].eval(STN) == b - 1 and not S[0].eval('STOPPED'), (z, b, S[0].eval(STN)))
+for L in S: L.execute('STRICT = nil')
 # an exchange given up after the host said "it is out already": the one this player took out stays, its zoo goes to the others
 n0 = S[1].eval('(function() local n = 0 for _, a in pairs(AN) do if not a.bStore then n = n + 1 end end return n end)()')
 put(1, 'sh-1', 0); S[1].execute('MPZ.Twin.Give({ "sh-1" }, 0, 0)')
