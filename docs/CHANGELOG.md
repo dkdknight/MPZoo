@@ -2,13 +2,15 @@
 
 ## 0.5.15 - in progress
 
+Most of this version was written by [GMoon777](https://github.com/GMoon777) (pull requests 10 to 19).
+
 - **Only the player who needs the zoo loads it, and the others play on.** Until now each load was one for every guest, with the game paused: somebody joining or coming back,
   a guest's click on Resynchronise, one guest whose zoo was found different. The zoo goes to that guest alone now. The host's game and the others are not paused, and what they do
   meanwhile is told to that guest once it is there.
   - The game is still paused for everybody when it starts, and when a guest's zoo becomes everybody's.
   - What a guest did and the host's game could not do (a change of the ground, for instance): that guest loads the host's zoo, and is told that this last action is lost.
     Its zoo used to be handed over, and everybody loaded it.
-  - A load that fails is tried twice more, then the players are told. A guest that is in the hub gets the zoo when it is back.
+  - A load that fails is tried twice more, then the players are told. A guest that is in the hub gets the zoo when it is back. (GMoon777)
 - **A track editor that has stopped closes by itself.** An error inside the game's track editor left it on the screen, with no click, no Escape and no other tool until the
   game was started again. It is closed now, the player is told, and it can be opened again. The error is written in the log. (GMoon777)
 - **Fixed: after a trip to the planet hub, a player's game could refuse everything the others built.** That player had left in the middle of a change made by somebody else: it was
@@ -18,7 +20,7 @@
   after the demolition, with a part in it that was gone. The tool is put down now. An action that arrives while you demolish the same object is looked at once more, too. (GMoon777)
 - **Fences that differ in one player's zoo are put right in the background**: a panel or a post that is missing, too many, of another kind or
   height, or that stands elsewhere. The players compare their fences every half minute, and the host tells how they look at the places that
-  differ. The zoo is only asked for when that did not help.
+  differ. The zoo is only asked for when that did not help. (GMoon777)
 - **Two players who change the same fence at the same moment end up with the same fence.** Each game made its own change first and the other one after it: the fences were
   different from then on, or the whole zoo was sent. The host now tells how these places look in its zoo, and the others make them so, without a load. (GMoon777)
   - What somebody else has changed meanwhile is no error any more: what is gone is gone, a post that is missing is made again with its panel, one that somebody has built on stays.
@@ -31,10 +33,11 @@
   are kept apart now, on both sides, whoever was away. (GMoon777)
 - **Fixed: an animal taken out of storage could be in the zoo twice.** The host's zoo comes to each guest with what is in its storage, so two
   players could take out the same animal: the host made a second one, or the whole zoo was sent. The host now remembers, for the session, which
-  animal stands for which: one stays, where the host has it, and the player who came second is told. (exhibits are as before)
+  animal stands for which: one stays, where the host has it, and the player who came second is told. (exhibits are as before; GMoon777)
 - **Paths, ground and lakes that differ in one player's zoo are put right in the background**, piece by piece, from the host's. Once nobody has
   built for a few seconds, the host asks each player whether the places that were built on look the same there, and gives again only what is
-  missing, takes away what is too much and levels the ground. The zoo is shared, as before, when that did not help.
+  missing, takes away what is too much and levels the ground. When that did not help, that player alone
+  gets the zoo, and never twice for the same difference. (GMoon777)
 - **Fixed: the species and the subject chosen on an information board, and the reach of an education speaker, reach the other players.** They
   stayed in the game of the player who chose them.
 - **Career: an undo as a stage ends rarely loads the zoo again.** At the end of some stages (the first levels above all) the game forgets what can

@@ -20,7 +20,7 @@ FILES = [   # file of mod_test/dev (or of the repository) -> tests; '*' = shared
     (r'dev/net\.lua', ['*', 'steam']), (r'dev/undosync', ['undo2', 'undo15', 'multi', 'back2']), (r'dev/ownundo', ['undo2', 'multi']), (r'dev/driftsync', ['watch2']), (r'dev/twin|src/mpzgene', ['hub2', 'hubboth', 'watch2']), (r'dev/exhibit', ['exhibit3']), (r'dev/mend', ['watch2', 'parts2']), (r'dev/trackmsg', ['rides3', 'rides4']),
     (r'dev/staffsync', ['roster2']), (r'dev/zonesync', ['zone']), (r'dev/setsync', ['habitat2', 'divers', 'rides2']), (r'dev/gamesync', ['divers', 'money']),
     (r'dev/simsync|dev/speed', ['money', 'leave2']), (r'dev/animalsync', ['hub2', 'placing']), (r'dev/healthsync', ['health2']), (r'dev/careersync', ['career2']),
-    (r'dev/guestsync', ['guests2']), (r'dev/toursync', ['tours2']), (r'dev/skysync', ['sky2']), (r'dev/fencelog', ['fence2']), (r'dev/fencesync', ['fence2', 'escape2']), (r'dev/partset', ['parts2']),
+    (r'dev/guestsync', ['guests2']), (r'dev/toursync', ['tours2']), (r'dev/skysync', ['sky2']), (r'dev/fencelog', ['fence2']), (r'dev/fencesame', ['fence2', 'gate2']), (r'dev/heal', ['path2b', 'water2', 'lake1']), (r'dev/fencesync', ['fence2', 'escape2']), (r'dev/partset', ['parts2']),
     (r'dev/ownbp', ['bp2a']), (r'dev/plumbsync', ['plumb2']), (r'dev/anim\.lua', ['lag2']), (r'dev/ratingsync', ['money']), (r'dev/report\.lua', ['report2']),
     (r'dev/(lobby|ui|menu)\.lua', ['refusal2', 'leave2', 'desktop']), (r'dev/(version|cmd|state|place|reset|trace|sim|q_\w+|t_\w+|recorder\d*|replay\d*)\.lua', []),
 ]
@@ -34,6 +34,8 @@ COOP = [    # what the enclosing function of coop.lua, or the changed lines, tel
     (r'takeBack|TAKEBACK|TOOKBACK|HD\.answer|gameNo|wasBack|bpNone', ['back2']),
     (r'BLUEPRINT|matchBlueprints|\bbpq\b', ['bp2a', 'plantgroup']), (r'H\.DELETE|C\.destroyed', ['parts2', 'building2']),
     (r'H\.IDS|H\.IDMAP|newIds|theirId|\blearn\b|\bpid\b', ['ids2', 'multi']), (r'afterPreview|clearUncovered|uncovered', ['planthand5', 'safety']), (r'peerLeft|HD\.gone', ['leave2']),
+    (r'(?i)fence|HD\.mend|MendFirst', ['fence2', 'gate2']), (r'hookGoing|nGoing', ['hub2', 'hubboth']), (r'HD\.heal|spotsOf|toldAt|SAMEQ|volPrint', PATHS + GROUND), (r'putDown|partGone|tLast', ['parts2', 'hand1']),
+    (r'HD\.(aside|nowNew|theirs|stale|delGoes|numAsk)', ['ids2', 'parts2', 'multi']),
     (r'habitatNames', ['hub2']), (r'(?i)staff|vendor', ['roster2']), (r'facilit|Facility', ['facility2']),
 ]
 RELEASE = r'^launcher/|^build_release|^mod_test/src/|dev/(version|boot)\.lua'

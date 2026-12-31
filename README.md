@@ -174,6 +174,6 @@ MPZoo is free and open source ([GPL-3.0](LICENSE)), made by [dkdknight](https://
 
 **Contributors**
 
-- [GMoon777](https://github.com/GMoon777): sessions of three players tried at length, and the fixes that came out of them ([pull request 6](https://github.com/dkdknight/MPZoo/pull/6)): the staff put right without loading the zoo again, pinned species, how each player is doing and why somebody left, a clean exit of the game, and more.
+- [GMoon777](https://github.com/GMoon777): sessions of three players tried at length, and the fixes that came out of them ([pull request 6](https://github.com/dkdknight/MPZoo/pull/6)): the staff put right without loading the zoo again, pinned species, how each player is doing and why somebody left, a clean exit of the game, and more. Then most of version 0.5.15 ([pull requests 10 to 19](https://github.com/dkdknight/MPZoo/pulls?q=is%3Apr+author%3AGMoon777)): only the player who needs the zoo loads it, and fences, paths, ground, lakes, objects and stored animals that differ are put right without a load.
 
 If you enjoy it, you can support the development on **[Ko-fi](https://ko-fi.com/knighthd)**, and come and say hello on the **[Discord](https://discord.gg/DfMxFUQZCR)**.
