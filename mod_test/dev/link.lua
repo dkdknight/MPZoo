@@ -675,7 +675,7 @@ M.BackFromHub = function()
   if MPZ.Drift and MPZ.Drift.tBad then MPZ.Drift.tBad.animals = 0 end   -- (the host's list may have come while this player was away: it is asked for again, not the zoo)
   if bArr and (M.sRole == "guest" or #M.Guests() > 0) then
     -- those of a visit before this one, not shared yet, are waited for with the new ones: forgotten, they were taken away as unknown to the host
-    M.tArrivalWait = { t0 = now(), tKeep = M.tArrivalWait and (M.tArrivalWait.tGuids or M.tArrivalWait.tKeep) }
+    M.tArrivalWait = { t0 = now(), tBefore = M.tArrivalWait and M.tArrivalWait.tBefore or M.tBeforeHub, tKeep = M.tArrivalWait and (M.tArrivalWait.tGuids or M.tArrivalWait.tKeep) }
     local t = M.tDirect or {}
     M.tDirect = nil
     for _, x in global.ipairs(t) do if now() - x.t < 60 then M.Direct(x.g) end end
@@ -726,13 +726,33 @@ M.Direct = function(g)
   if not w.tGuids then w.tKeep = t end
   L("new animal " .. g:sub(1, 8) .. " went straight to its exhibit")
 end
+-- An animal of this player's storage goes back by itself to the habitat it came from ("return to the zoo"): nothing is shown to place either, and the
+-- whole zoo went to the others (two PCs, 31/12/2026). It is the one that was not there before the hub, and that this game did not make for the host's.
+local function animalsHere()
+  local r, W = {}, api.world.GetWorldAPIs()
+  for _, e in global.pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do
+    if W.animals:IsAlive(e) then local g = W.animals:EntityIDToAnimalGUID(e) if g ~= nil then r[tostring(g)] = true end end
+  end
+  return r
+end
+M.BeforeHub = function()   -- (coop.lua, the last moment this zoo is the one played)
+  local ok, t = pcall(animalsHere)
+  M.tBeforeHub = ok and t or nil
+end
+M.Returned = function(w)
+  if not w.tBefore or M.sRole ~= "guest" then return nil end
+  local ok, t = pcall(animalsHere)
+  local r, tMade = {}, MPZ.Twin and MPZ.Twin.tName or {}
+  for g in global.pairs(ok and t or {}) do if not w.tBefore[g] and not tMade[g] then r[#r + 1] = g end end
+  if #r > 0 then L(#r .. " animal(s) went back to their habitat by themselves") return r end
+end
 M.WatchArrivalWait = function()
   local w = M.tArrivalWait
   if not w then return end
   local t = now()
   if M.sRole == "guest" and MPZ.Twin and MPZ.Twin.tGive then w.t0 = t return end   -- (those of a visit before this one are being given: their turn first; it ends within minutes)
   if not w.tGuids then
-    w.tGuids = placingGuids() or t - w.t0 > 30 and w.tKeep or nil
+    w.tGuids = placingGuids() or t - w.t0 > 12 and M.Returned(w) or t - w.t0 > 30 and w.tKeep or nil
     if w.tGuids then
       if w.tKeep and w.tGuids ~= w.tKeep then
         local tHave = {} for _, g in global.ipairs(w.tGuids) do tHave[g] = true end

@@ -5844,6 +5844,7 @@ HD.hookGoing = function()
     end
     if nStill < 3 then L("a change is still being made after " .. HD.nGoMost .. " s: the zoo goes into the background all the same")
     elseif MPZ.nGoing - t0 > 0.5 then L(string.format("the hub waited %.1f s for a change being made", MPZ.nGoing - t0)) end
+    if MPZ.Link and MPZ.Link.BeforeHub then pcall(MPZ.Link.BeforeHub) end
     return r
   end
   rawset(SA, "WaitForEditorsToClose", fn)

@@ -197,6 +197,9 @@ G.execute('AW.M.tArrivalWait = nil AW.M.GiveDone(-300, 0)'); check('... puis plu
 G.execute('AN[KE].bBox = false AW.start("k1") BR = nil AW.M.tArrivalWait = nil AW.M.bHubHold = true AW.M.Direct("k1") AW.M.bHubHold = false AW.M.tArrivalWait = { t0 = NOW } AW.M.Direct(AW.M.tDirect[1].g) AW.M.Direct("k1") AW.n = #AW.M.tArrivalWait.tKeep AW.tick(40)')
 check('un animal du hub envoye droit dans son vivarium : donne seul, le zoo ne part pas', G.eval('AW.n') == 1 and G.eval('AW.GAVE') == 1 and not G.eval('AW.M.bHandoffPending'), (G.eval('AW.n'), G.eval('AW.GAVE'), list(G.eval('AW.SAID').values())))
 G.execute('AW.start("k1") BR = nil AW.M.tDirect = nil AW.M.tArrivalWait = nil AW.M.Direct("k7")'); check('... un animal change de vivarium sans venir du hub : rien n\'est attendu', G.eval('AW.M.tDirect == nil and AW.M.tArrivalWait == nil'))
+G.execute('AW.start("k1") BR = nil AW.M.tBeforeHub = nil AN[KE].bBox = false local e = AN[KE] AN[KE] = nil AW.M.BeforeHub() AN[KE] = e AW.M.tArrivalWait = { t0 = NOW, tBefore = AW.M.tBeforeHub } AW.tick(20)')
+check('un animal de la reserve revenu seul dans son enclos : donne seul, le zoo ne part pas', G.eval('AW.GAVE') == 1 and not G.eval('AW.M.bHandoffPending') and G.eval('AW.M.tArrivalWait == nil'), (G.eval('AW.GAVE'), list(G.eval('AW.SAID').values())))
+G.execute('AW.start("k1") BR = nil AW.M.BeforeHub() AW.M.tArrivalWait = { t0 = NOW, tBefore = AW.M.tBeforeHub } AW.tick(40)'); check('... rien de nouveau : comme avant', G.eval('AW.GAVE') == 0 and G.eval('AW.M.tArrivalWait == nil'), list(G.eval('AW.SAID').values()))
 G.execute('AN[KE] = nil MPZ.Twin.Give = AW.fGive OUT = {} nSeq, NOW = AW.nSeq, AW.NOW')
 # a shoal: the game's third gender
 H.execute('ADD({ g = "shoal", sSpecies = "Rudd_Common", nG = 2, bAdult = true, h = 1900, x = 9, y = 0, z = 9, col = 0.2, pat = 0.8, sName = "Shoal 1", sGenes = "%s", nAge = 9000, sTail = "0102030405060708090a0b0c" })' % GENES); n = G.eval('#ASK'); lists(); run()
