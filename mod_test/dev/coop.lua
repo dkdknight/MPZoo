@@ -37,7 +37,7 @@ local function onCall(rec, name, a1, r1, r2)
   elseif name == "CreateNewPart" then rec.tPending[r1] = { sKind = "PLACE", sName = a1 }
   elseif name == "CloneExistingPart" then
     rec.tPending[r1] = { sKind = "PLACE", sName = api.world.GetWorldAPIs().placement:GetPartPresentedResourceName(a1), nFrom = a1 }
-  elseif name == "EditExistingPart" then rec.tPending[r1] = { sKind = "MOVE" } if MPZ.OwnUndo then MPZ.OwnUndo.Before(a1, false, rec) end
+  elseif name == "EditExistingPart" then rec.tPending[r1] = { sKind = "MOVE" } rec.tIds = rec.tIds or {} rec.tIds[a1] = true if MPZ.OwnUndo then MPZ.OwnUndo.Before(a1, false, rec) end
   elseif name == "DestroyExistingPart" then if MPZ.OwnUndo then MPZ.OwnUndo.Before(a1, true, rec) end rec.tDel[#rec.tDel + 1] = a1 rec.tDelName[a1] = PL:GetPartResourceName(a1)
   elseif name == "DestroyExistingParts" then
     local ok, ids = pcall(function() return a1:GetPartIDCollection() end)
@@ -51,6 +51,8 @@ local function onCall(rec, name, a1, r1, r2)
     if p and r1 ~= nil then started(rec, p, r1) end
   -- a selection of several parts, the brush: lists of objects, in the same order
   elseif name == "EditExistingParts" then
+    local okI, tI = pcall(function() return a1:GetPartIDCollection() end)
+    if okI and type(tI) == "table" then rec.tIds = rec.tIds or {} for _, id in pairs(tI) do rec.tIds[id] = true end end
     if MPZ.OwnUndo then
       local ok, ids = pcall(function() return a1:GetPartIDCollection() end)
       if ok and type(ids) == "table" and #ids <= 200 then for _, id in pairs(ids) do MPZ.OwnUndo.Before(id, false, rec) end end
@@ -1697,6 +1699,8 @@ HD.ticketWatch = function()
     return
   end
   if sl.wtDone and not tUndoPrev.IsOperationComplete(sl.wtDone) then return end
+  local nGone = HD.partGone(sl.cl)
+  if nGone then HD.putDown(sl, nGone) return end
   local wt, pt = prevPreview(sl.cl)
   if pt ~= nil then
     sl.ptReal, sl.wtPrev, sl.bRedo = pt, wt, nil
@@ -1725,6 +1729,9 @@ rawset(undo, "PreviewChangeList", function(cl, ...)
     HD.cancel(pt)
     return nil, nil
   end
+  if HD.partGone(cl) then HD.bPutDown = true return nil, nil end   -- (taken away while the tool waited to ask: the pump closes it)
+  HD.tLast = HD.tLast or setmetatable({}, { __mode = "v" })
+  HD.tLast[1] = cl
   local wt, pt = prevPreview(cl, ...)
   if pt ~= nil then
     tLoc = { cl = cl, ptReal = pt, ptTool = pt, wtPrev = wt }
@@ -1915,6 +1922,30 @@ HD.workedOutAgain = function(cl)
     end
   end
 end
+-- What this player holds may be demolished by another player, or undone. Its change list names a part that is gone then, and such a part must never reach
+-- the game (see H.DELETE): the preview could not be given back, and every action received after that failed the same way until the tool was closed.
+HD.partGone = function(cl)   -- a part this change list moves or demolishes that is not in the zoo any more
+  local rec = cl ~= nil and tOwner[cl]
+  if not rec then return nil end
+  local function gone(id) return type(id) == "number" and PL:GetPartResourceName(id) == nil end
+  for id in pairs(rec.tIds or {}) do if gone(id) then return id end end
+  for _, id in ipairs(rec.tDel or {}) do if gone(id) then return id end end
+end
+HD.putDown = function(sl, nGone)   -- the tool is closed, its slot is free
+  L("local tool: part " .. tostring(nGone) .. " in hand is gone, the tool is put down")
+  HD.bPutDown = nil
+  local rec = sl and sl.bCommit and tOwner[sl.cl]
+  if sl then sl.bDropped, sl.bPut, sl.bRedo = true, true, nil end
+  if HD.tLast then HD.tLast[1] = nil end
+  local bWas = bRemote
+  bRemote = false   -- (what the tool cancels now is this player's own preview)
+  local ok, err = pcall(function() require("Editors.Shared.BaseEditMode").SetNewMode("Select") end)
+  bRemote = bWas
+  if not ok then L("local tool: not put down: " .. tostring(err)) end
+  if sl and tLoc == sl then tLoc = nil end   -- (a tool that waits for its preview is told that it is over)
+  -- (already placed for its tool, with other parts in it: the others were told of all of them)
+  if rec and #rec.tObjs + #rec.tDel > 1 then HD.uncovered("a change of this player, a part of it was taken away meanwhile") end
+end
 -- called when the handler is over: gives the local tool its preview back
 local function release()
   if not bSusp then return end
@@ -1926,6 +1957,12 @@ local function release()
     sl.bDropped = true
     tAlias[sl.ptTool] = nil
     tLoc, sl = nil, nil
+  end
+  -- (between two previews of a tool, the last one it showed tells what it holds)
+  if not (sl and (sl.ptReal or sl.bDropped)) then
+    local nGone
+    if sl then nGone = HD.partGone(sl.cl) elseif HD.tLast then nGone = HD.partGone(HD.tLast[1]) end
+    if nGone then HD.putDown(sl, nGone) end
   end
   if sl and not sl.ptReal and not sl.bDropped and not sl.cl then
     sl.bDropped = true
@@ -2161,7 +2198,9 @@ do
 end
 rawset(undo, "CommitPreview", function(pt, ...)
   local sName
+  if not bRemote and tAlias[pt] and tAlias[pt].bPut then L("local tool: placed something that is gone, nothing is done") tAlias[pt] = nil return nil end   -- (nor told)
   if not bRemote then
+    if HD.tLast then HD.tLast[1] = nil end
     if HD.tHeld then HD.held() end   -- (another change comes: the step marked after it is not the one of the gate)
     local nSent0, nLost0, nMend0 = tStats.nSent, tStats.nLost or 0, HD.nMendable or 0
     MPZ.bInCommit, HD.tMended = true, {}
@@ -2944,6 +2983,7 @@ HD.parts = function(a)
   end
   if #t == 0 then return "REFUSED|PARTS|nothing" end
   wait(function() return api.entity.HaveRequestsCompleted(tok) end)
+  for _, x in ipairs(t) do if x.n == 3 and #tR == 0 and PL:GetPartResourceName(tonumber(x.a[2])) == nil then return HD.parts(a) end end   -- (demolished here during those frames: once more, without it)
   local vPos
   local tG = {}
   for _, x in ipairs(t) do
@@ -3008,6 +3048,7 @@ H.MOVE = function(a)
   local clh, tok = newHier(), api.entity.CreateRequestCompletionToken()
   local c = clh:EditExistingPart(tonumber(a[2]), 0, tok)
   wait(function() return api.entity.HaveRequestsCompleted(tok) end)
+  if not exists(tonumber(a[2])) then return "REFUSED|MOVE|" .. a[2] .. "|missing" end   -- (this player demolished it during those frames)
   local obj = clh:StartEditingPart_Scenery(c)
   partGround(obj, a)
   local vPos = setXform(obj, a, 3)
@@ -5215,6 +5256,7 @@ HD.atTools(function()
   while not bStop and not MPZ.bCoopStop and MPZ.nPumpGen == nPumpGen do
     if HD.trackWatch then pcall(HD.trackWatch) end
     MPZ.nCoopBeat = MPZ.nTicks
+    if HD.bPutDown and not co then HD.putDown(nil, "?") end
     HD.ticketWatch()
     if MPZ.sCoopPeer and not tMapped[1] and MPZ.nTicks % 300 == 1 or MPZ.sCoopPeer and not tMapped[1] and not bAsked then bAsked = true N.send("IDS|ASK") end
     if MPZ.nTicks % 60 == 0 then lateFlush() end
@@ -5425,6 +5467,7 @@ MPZ.Coop.Uninstall = function()
   local okP, errP = pcall(HD.peerLeft) if not okP then L("preview left half way: " .. tostring(errP)) end
   if MPZ.PartSet then pcall(MPZ.PartSet.Uninstall) end
   if MPZ.TrackMsg then pcall(MPZ.TrackMsg.Release) end
+  HD.tLast = nil
   rawset(ed, "CreateUndoOperationsHierarchy", prevCreate)
   if type(prevSetTerAct) == "function" then rawset(ed, "SetTerrainActionOnMoveObject", prevSetTerAct) end
   rawset(undo, "PreviewChangeList", HD.tPrev0[1]) rawset(undo, "CommitPreview", HD.tPrev0[2])
