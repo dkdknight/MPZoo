@@ -400,6 +400,25 @@ wrapVol("ClearSplineControlPoint", function(mo) local sp = tSpline[mo] if sp the
 -- with the whole zoo sent again.
 -- (one table for all of it: a Lua chunk holds 200 local names at most, and this file is close to that)
 local HD = { tKinds = {}, nCommits = 0 }   -- (one table for what the path editing needs: this file is near Lua's 200 local variables)
+HD.fenceData = function(o, nID, b)   -- a panel, a post or a gate, as text
+  local t = { nEntityID = nID }
+  for k, v in pairs(o:GetAllData()) do
+    local ty = type(v)
+    if ty == "number" or ty == "string" or ty == "boolean" or ty == "vector3" then t[k] = v
+    elseif k == "oStartControlPost" or k == "oEndControlPost" or k == "oAttachedProp" then
+      local d = v:GetAllData()
+      t["id" .. k] = d.nEntityID
+      -- (where its gate stands: a gate that was moved is in no list of this change)
+      if k == "oAttachedProp" then t.sGate, t.vGate, t.vGateDir = d.sPropName, d.vPos, d.vDir t.nMoveY = b and HD.selLast and HD.selLast.b == b and HD.selLast.y or nil end
+    elseif k == "tFlexiColours" and ty == "table" then   -- (the colours: "fx", the type of the key, the key)
+      for x, c in pairs(v) do
+        local tc = type(c)
+        if tc == "number" or tc == "string" or tc == "boolean" or tc == "vector3" then t["fx" .. (type(x) == "number" and "n" or "s") .. tostring(x)] = c end
+      end
+    end
+  end
+  return enc(t)
+end
 -- Path chunks moved or copied with a selection (MultiFeatureMoveMode: AddVolumeChunkToCompositeObject). The chunks do not move
 -- before the commit and the place of the composite says little: the tool puts its origin at the centre of what it holds,
 -- which is not the same in a game that only redoes the chunks. What goes to the others is the MOVEMENT: a composite that was
@@ -1392,6 +1411,7 @@ end
 -- HD.sKey: the name of the change being told (undosync.lua). It goes at the very end, and is taken off before anything reads the message.
 local function out(s, nExcept)
   if HD.tHeld then HD.held() end   -- (in the order things were done)
+  if s:sub(1, 8) == "BARRIER|" then HD.fenceTold(s, not nExcept) end
   if HD.sKey then HD.kind(HD.sKey, s) s = s .. "\31" .. HD.sKey end
   if MPZ.bCoopMute then L("MUTED (test of the drift watch): " .. s) return end   -- tests only: makes the two zoos differ on purpose
   tStats.nSent = tStats.nSent + 1
@@ -1968,6 +1988,15 @@ local function release()
     sl.bDropped = true
     L("local tool: its preview is not given back (opened before this session): the tool makes a new one when it moves")
   end
+  if sl and not sl.ptReal and not sl.bDropped and HD.fenceGone and HD.fenceGone(sl.cl) then
+    L("local tool: the fence in hand hangs on a piece that is gone, " .. (sl.bCommit and "it is not placed" or "the tool makes a new one"))
+    sl.bDropped = true
+    if sl.bCommit then   -- (nobody was told of it: HD.fenceMade)
+      tLoc = nil
+      HD.nHandCheck = MPZ.nTicks + 60   -- (its tool selects what it believes it made)
+      if MPZ.Lobby and MPZ.Lobby.Announce then pcall(MPZ.Lobby.Announce, "Un autre joueur vient de retirer la clôture sur laquelle vous construisiez.", "Another player has just taken away the fence you were building on.", true) end
+    end
+  end
   if sl and not sl.ptReal and not sl.bDropped then
     L("local tool: its preview is given back")
     sl.bRedo = nil
@@ -2316,25 +2345,7 @@ rawset(undo, "CommitPreview", function(pt, ...)
       if rec.bcl then
         local ok, err = pcall(function()
           local b = rec.bcl
-          local function data(o, nID)
-            local t = { nEntityID = nID }
-            for k, v in pairs(o:GetAllData()) do
-              local ty = type(v)
-              if ty == "number" or ty == "string" or ty == "boolean" or ty == "vector3" then t[k] = v
-              elseif k == "oStartControlPost" or k == "oEndControlPost" or k == "oAttachedProp" then
-                local d = v:GetAllData()
-                t["id" .. k] = d.nEntityID
-                -- (where its gate stands: a gate that was moved is in no list of this change)
-                if k == "oAttachedProp" then t.sGate, t.vGate, t.vGateDir = d.sPropName, d.vPos, d.vDir t.nMoveY = HD.selLast and HD.selLast.b == b and HD.selLast.y or nil end
-              elseif k == "tFlexiColours" and ty == "table" then   -- (the colours: "fx", the type of the key, the key)
-                for x, c in pairs(v) do
-                  local tc = type(c)
-                  if tc == "number" or tc == "string" or tc == "boolean" or tc == "vector3" then t["fx" .. (type(x) == "number" and "n" or "s") .. tostring(x)] = c end
-                end
-              end
-            end
-            return enc(t)
-          end
+          local function data(o, nID) return HD.fenceData(o, nID, b) end
           local function list(g, f) local r = {} for _, o in pairs(b[g](b) or {}) do r[#r + 1] = f(o) end return table.concat(r, "~") end
           -- "P" + a post's place, "Q" + the two ends of a panel: the entity ids are not the same in every game
           -- "A" + the place of a gate: the gate of a habitat, the way in of an aquarium
@@ -2380,7 +2391,10 @@ rawset(undo, "CommitPreview", function(pt, ...)
           for _, o in pairs(b:GetAddedControlPosts() or {}) do tP[#tP + 1] = o end
           for _, o in pairs(b:GetAddedPanels() or {}) do tQ[#tQ + 1] = o end
           if #tP + #tQ + #tA > 0 or sRemPosts .. sRemPanels .. sRemProps ~= "" or bRoof then
+            local tDel = {}
+            for _, g in ipairs({ "GetRemovedControlPosts", "GetRemovedPanels" }) do for _, o in pairs(b[g](b) or {}) do tDel[#tDel + 1] = o end end
             fnAfterCommit = function()
+              if not HD.fenceMade(tP, tQ, tDel) then L("a fence this player placed was not made: nobody is told") return end
               local r1, r2, r3, tNums = {}, {}, {}, {}
               -- (the habitats that were there before this change, by their name: a number is not the same habitat in every game)
               local function nums(o) local d = o:GetAllData() for _, n in ipairs({ d.nHabitatID or 0, d.nLeftHabitatID or 0, d.nRightHabitatID or 0 }) do if tHab[n] then tNums[n] = true end end end
@@ -4280,11 +4294,170 @@ if type(hb.GetAllConnectedBoundaryObjects) == "function" then
   end)
   if MPZ and MPZ.Coop then MPZ.Coop.FenceSel = function(o) return HD.joinedTo(o), prev(hb, o) end end   -- (tests: ours and the game's)
 end
+-- The places a message about fences speaks of (its posts, the ends of its panels), as text: "x,y,z;x,y,z;..."
+HD.fencePos = function(s)
+  local t, n = {}, 0
+  for x, y, z in tostring(s):gsub("v%w*Dir%w*=v[^;~|]*", ""):gmatch("(%-?%d[%d%.e%-]*),(%-?%d[%d%.e%-]*),(%-?%d[%d%.e%-]*)") do
+    local a, b, c = tonumber(x), tonumber(y), tonumber(z)
+    if a and b and c and math.abs(a) < 1e5 and math.abs(b) < 1e5 and math.abs(c) < 1e5 then
+      local k = string.format("%.1f,%.1f,%.1f", a, b, c)
+      if not t[k] and n < 400 then n = n + 1 t[k] = true t[n] = x .. "," .. y .. "," .. z end
+    end
+  end
+  return table.concat(t, ";")
+end
+-- WHO CHANGED WHICH FENCE LAST? Two players change the same piece within the same second: each game has made its own change first and the other's
+-- after it, and they end up different. The host remembers the places of the last seconds, by player. When a change comes for a place that somebody
+-- else has just changed, or could not be made as it was asked, the host tells how these places look in its zoo (FENCEFIX): everybody has the same
+-- fence again at once, the host's. (who: 0 = the host itself, a number = that guest, "fix" = told how it looks)
+HD.tFenceEdits = {}
+HD.fenceEdit = function(who, sPos)
+  if sPos == "" then return end
+  local t = HD.tFenceEdits
+  t[#t + 1] = { who = who, t = api.time.GetTotalTimeUnscaled(), s = sPos }
+  if #t > 60 then table.remove(t, 1) end
+end
+HD.fenceClash = function(who, sPos)   -- somebody else was there in the last six seconds
+  local now, tMine = api.time.GetTotalTimeUnscaled(), {}
+  for x, y, z in sPos:gmatch("([^,;]+),([^,;]+),([^,;]+)") do tMine[#tMine + 1] = { tonumber(x), tonumber(y), tonumber(z) } end
+  for _, e in ipairs(HD.tFenceEdits) do
+    if e.who ~= who and now - e.t < 6 then
+      for sX, sY, sZ in e.s:gmatch("([^,;]+),([^,;]+),([^,;]+)") do
+        local x, y, z = tonumber(sX), tonumber(sY), tonumber(sZ)
+        for _, p in ipairs(tMine) do if math.abs(p[1] - x) < 0.15 and math.abs(p[2] - y) < 0.15 and math.abs(p[3] - z) < 0.15 then return e end end
+      end
+    end
+  end
+end
+-- the host tells one guest, or all of them (k nil), how the fences at these places look
+HD.nTruth = 0
+HD.fenceAsk = function(k, sPos)
+  if MPZ.sCoopPeer or sPos == "" then return end
+  HD.nTruth = HD.nTruth + 1
+  MPZ.Coop.tInject[#MPZ.Coop.tInject + 1] = { s = "FENCETRUTH|" .. (k or "all") .. "|" .. sPos, k = 0 }
+end
+-- A fence this game tells: which places, by the name of the change (an answer brings only that)
+HD.tFenceTold = {}
+HD.fenceTold = function(s, bOwn)
+  if MPZ.sCoopPeer then return end
+  local sPos = HD.fencePos(s)
+  if bOwn then HD.fenceEdit(0, sPos) end
+  local t = HD.tFenceTold
+  if HD.sKey then t[#t + 1] = { sKey = HD.sKey, s = sPos } if #t > 100 then table.remove(t, 1) end end
+end
+-- a guest could not make it as it was asked: the host tells it how these places look. false: not known which places
+HD.fenceSaid = function(k, sKey)
+  for i = #HD.tFenceTold, 1, -1 do local x = HD.tFenceTold[i] if sKey and x.sKey == sKey then HD.fenceAsk(k, x.s) return true end end
+  return false
+end
+-- (called by the host for what a guest asked, with the answer it gets. A fence the game refuses is taken back by that guest: HD.takeBack)
+HD.fenceAfter = function(k, a, res)
+  if MPZ.sCoopPeer or a[1] ~= "BARRIER" or k == 0 then return end
+  res = tostring(res)
+  if res:sub(1, 8) == "REFUSED|" then return end
+  local sPos = HD.fencePos(table.concat(a, "|"))
+  if sPos == "" then return end
+  local bOdd, e = res:sub(1, 3) ~= "OK|" or res:find("|odd", 1, true) ~= nil, HD.fenceClash(k, sPos)
+  HD.fenceEdit(k, sPos)
+  if bOdd or e then
+    L("fence: " .. (bOdd and "not as it was asked (" .. res:sub(1, 90) .. ")" or "somebody else changed it a moment ago (" .. tostring(e.who) .. ")") .. ", everybody is told how it looks here")
+    HD.fenceAsk(nil, HD.fencePos(sPos .. (e and ";" .. e.s or "")))
+  end
+end
+-- What the fence tool of this player has selected, after a change by somebody else: a post, a panel or a gate that is gone must not stay in its
+-- hands. It made a new panel from it at the next frame, and the zoo then held a panel without a post, or the game stopped.
+HD.fenceHand = function()
+  local m = HD.mode()
+  if type(m) ~= "table" or m.habitatBoundaryAPI == nil or type(m._SelectSingleOrMulti) ~= "function" or type(m._ConvertSelectionToMultiSelect) ~= "function" then return end
+  local tSel, tNew, bGone, bAny = m:_ConvertSelectionToMultiSelect(), {}, false, false
+  local tIs = {
+    tPanels = function(o) return hb:IsCommittedPanel(o) end, tControlPosts = function(o) return hb:IsCommittedControlPost(o) end,
+    tAttachableProps = function(o) return hb:GetPanelForAttachableProp(o) ~= nil end,
+    tRoofPillars = function(o) local n = o:GetAllData().nEntityID return n ~= nil and (hb:GetBoundaryObjectFromEntity(n)) == true end,
+    tRoofs = function(n) return hb:GetRoofHabitat(n) ~= nil end,
+  }
+  for k, t in pairs(tSel) do
+    tNew[k] = {}
+    for o, v in pairs(t) do
+      local ok, b = pcall(tIs[k] or function() return true end, o)
+      if ok and b then tNew[k][o] = v bAny = true else bGone = true end
+    end
+  end
+  if not bGone then return end
+  L("local tool: a piece of fence it had selected is gone, " .. (bAny and "the rest stays selected" or "nothing is selected any more"))
+  local bWas = bRemote
+  bRemote = false
+  local ok, err = pcall(function()
+    m.oCommitSelectedPost, m.oCommitSelectedPanel = nil, nil
+    m.tQueuedEdits = {}
+    if m._IsDragging and m:_IsDragging() and m.SetCategoryDefaultMode then m:SetCategoryDefaultMode() end
+    m:_SelectSingleOrMulti(tNew)
+  end)
+  bRemote = bWas
+  if ok then return true end
+  L("local tool: its selection could not be changed: " .. tostring(err))
+  pcall(function() require("Editors.Shared.BaseEditMode").SetNewMode("Select") end)
+  return true
+end
+-- (placed while another player's change was being made, and then not possible any more: the others must not get it)
+HD.fenceMade = function(tP, tQ, tDel)
+  local ok, b = pcall(function()
+    for _, o in ipairs(tP) do if not hb:IsCommittedControlPost(o) then return false end end
+    for _, o in ipairs(tQ) do if not hb:IsCommittedPanel(o) then return false end end
+    for _, o in ipairs(tDel) do if o:GetAllData().vBasePosStart then if hb:IsCommittedPanel(o) then return false end elseif hb:IsCommittedControlPost(o) then return false end end
+    return true
+  end)
+  return not ok or b
+end
+-- ... and the change it was showing: one that names a post or a panel that is gone is never shown again
+HD.fenceGone = function(cl)
+  local rec = cl ~= nil and tOwner[cl]
+  local b = rec and rec.bcl
+  if not b then return false end
+  local ok, bBad = pcall(function()
+    local tMine = {}
+    local function list(g) return b[g] and b[g](b) or {} end
+    for _, o in pairs(list("GetAddedControlPosts")) do tMine[o] = true end
+    for o, n in pairs(list("GetChangedNewControlPosts")) do tMine[n] = true if not hb:IsCommittedControlPost(o) then return true end end
+    for _, o in pairs(list("GetRemovedControlPosts")) do if not hb:IsCommittedControlPost(o) then return true end end
+    for _, o in pairs(list("GetRemovedPanels")) do if not hb:IsCommittedPanel(o) then return true end end
+    local function ends(o) local d = o:GetAllData() for _, k in ipairs({ "oStartControlPost", "oEndControlPost" }) do if d[k] == nil or not tMine[d[k]] and not hb:IsCommittedControlPost(d[k]) then return true end end end
+    for o, n in pairs(list("GetChangedPanels")) do if not hb:IsCommittedPanel(o) or ends(n) then return true end end
+    for _, o in pairs(list("GetAddedPanels")) do if ends(o) then return true end end
+    return false
+  end)
+  if not ok then L("local tool: the fence in hand can't be looked at: " .. tostring(bBad)) return false end
+  return bBad
+end
 HD.postIn = function(o)
   if o == nil then return false end
   if type(hb.IsCommittedControlPost) ~= "function" then return true end
   local ok, b = pcall(hb.IsCommittedControlPost, hb, o)
   return not ok or b ~= false
+end
+-- The posts and the panels at these places: { posts = { { o, d } }, panels = { ... } }
+HD.fencesAt = function(sPos)
+  local r, tSeen = { posts = {}, panels = {} }, {}
+  local function add(o)
+    local okD, d = pcall(function() return o:GetAllData() end)
+    if not okD or type(d) ~= "table" or not d.nEntityID or tSeen[d.nEntityID] then return end
+    tSeen[d.nEntityID] = true
+    if d.vBasePosStart then r.panels[#r.panels + 1] = { o = o, d = d } elseif d.vPos and not d.sPropName then r.posts[#r.posts + 1] = { o = o, d = d } end
+  end
+  for sAt in tostring(sPos):gmatch("[^;]+") do
+    local v = pv(sAt)
+    for _, e in ipairs(v and SPA:CylinderQuery(v:PlusY(-1.5), v:PlusY(3), 0.6, SPA.Flag_HabitatBoundary, 0, 512) or {}) do
+      local ok, bHit, oPanel, oPost = pcall(hb.GetBoundaryObjectFromEntity, hb, e)
+      if ok and bHit and oPost and fenceAt(oPost:GetAllData().vPos, v) then
+        add(oPost)
+        for _, q in ipairs(hb:GetPanelsConnectedToControlPost(oPost) or {}) do add(q) end
+      elseif ok and bHit and oPanel then
+        local d = oPanel:GetAllData()
+        if fenceAt(d.vBasePosStart, v) or fenceAt(d.vBasePosEnd, v) then add(oPanel) end
+      end
+    end
+  end
+  return r
 end
 HD.fencesNear = function(v, add)
   local bAny, tWalked = false, {}
@@ -4525,6 +4698,43 @@ HD.applyRoofs = function(a, hb, bcl)
   local t = list(a[11])
   for i = 1, #t - 1, 2 do bcl:ChangeRoofPillar(old(t[i]), data(t[i + 1])) end
 end
+-- A panel that is to be replaced (a post put in its middle, another kind) and that somebody has moved or taken away meanwhile: what was to stand in
+-- its place is not made. The panel taken away came back as two halves, or the halves stood beside the one that was moved, 27/12/2026.
+-- tLost: the panels that are gone, "Qx,y,z>x,y,z", and by that name what each was to be changed into. The new panels that lead from one end of it to the other go, and the new posts only they use.
+HD.notInstead = function(a, tLost)
+  if (a[3] or "") == "" then return false end
+  local tQ, bAny = {}, false
+  for s in a[3]:gmatch("[^~]+") do local t = dec(s) if type(t) ~= "table" or not t.vBasePosStart or not t.vBasePosEnd then return false end tQ[#tQ + 1] = { s = s, p = t.vBasePosStart, q = t.vBasePosEnd } end
+  for _, id in ipairs(tLost) do local t = tLost[id] if type(t) == "table" and t.vBasePosStart and t.vBasePosEnd then tQ[#tQ + 1] = { p = t.vBasePosStart, q = t.vBasePosEnd, bOut = true } end end
+  for _, id in ipairs(tLost) do
+    local sA, sB = tostring(id):match("^Q([^>]+)>(.+)$")
+    local vA, vB = sA and pv(sA), sB and pv(sB)
+    -- (each step along a panel not used yet, the way back kept with it)
+    local tTo, tSeen, i = { vA and { v = vA } }, {}, 1
+    while tTo[i] do
+      local x = tTo[i]
+      i = i + 1
+      if fenceAt(x.v, vB) then
+        while x.x do x.x.bOut, bAny = true, true x = x.from end
+        break
+      end
+      for n, y in ipairs(tQ) do
+        local w = not tSeen[n] and (fenceAt(y.p, x.v) and y.q or fenceAt(y.q, x.v) and y.p)
+        if w then tSeen[n] = true tTo[#tTo + 1] = { v = w, x = y, from = x } end
+      end
+    end
+  end
+  if not bAny then return false end
+  local tKeep, tP = {}, {}
+  for _, y in ipairs(tQ) do if not y.bOut and y.s then tKeep[#tKeep + 1] = y.s end end
+  for s in (a[2] or ""):gmatch("[^~]+") do
+    local t, bOut, bIn = dec(s), false, false
+    for _, y in ipairs(type(t) == "table" and t.vPos and tQ or {}) do if fenceAt(y.p, t.vPos) or fenceAt(y.q, t.vPos) then if y.bOut then bOut = true else bIn = true end end end
+    if bIn or not bOut then tP[#tP + 1] = s end
+  end
+  a[2], a[3] = table.concat(tP, "~"), table.concat(tKeep, "~")
+  return true
+end
 local function applyBarrier(a, bLocal)
   -- (a copy: the host passes the message it received on to the other guests, whole)
   local tMsg = a
@@ -4553,6 +4763,32 @@ local function applyBarrier(a, bLocal)
     if not bHit then error("no boundary object for id " .. tostring(id) .. " -> " .. tostring(tBMap[id])) end
     return oPost or oPanel
   end
+  -- (what was taken back or built a moment ago is finished first, and nothing of it is still being shown when the fences are read)
+  if bLocal then wait(function() return not api.undo.IsPreviewingChangeList() end) else acquire() end
+  wait(function() return not api.undo.IsBusy() end)
+  -- Everything the message speaks of is looked for before anything is begun: an error stopped the action between the beginning and the end of a
+  -- change of the paths and fences, which was then left open in the game. What another player changed meanwhile is no error: what is to be
+  -- taken away and is gone is gone; a post on which somebody has built since stays (it was taken away all the same: a panel stood in the zoo
+  -- without its post, saved with it, and whoever touched that fence stopped the game, 27/12/2026); a post that is missing is made again with its
+  -- panel. tOdd says so: the host then tells everybody how it looks (HD.fenceAfter).
+  local tOdd, tDelP, tDelQ, tDelG, tIsGone, tNot = {}, {}, {}, {}, {}, {}
+  local function there(id) local ok, o = pcall(existing, id) if ok and o then return o end tOdd[#tOdd + 1] = "gone already: " .. tostring(id) end
+  local tLost = {}
+  if a[5] and a[5] ~= "" then for _, id in ipairs((decList(a[5]))) do local o = there(id) if o then tDelQ[#tDelQ + 1] = o tIsGone[o] = true else tLost[#tLost + 1] = id end end end
+  if a[7] and a[7] ~= "" then for _, id in ipairs((decList(a[7]))) do local o = there(id) if o then tDelG[#tDelG + 1] = o tIsGone[o] = true end end end
+  if a[13] and a[13] ~= "" then
+    local t = decList(a[13])
+    for i = 1, #t - 1, 2 do if type(t[i]) == "string" then local o = there(t[i]) if o then tIsGone[o] = true else tNot[t[i]] = true tLost[#tLost + 1] = t[i] tLost[t[i]] = t[i + 1] end end end
+  end
+  if #tLost > 0 and HD.notInstead(a, tLost) then tOdd[#tOdd + 1] = "what was to stand in its place is not made" end
+  if a[4] and a[4] ~= "" then
+    for _, id in ipairs((decList(a[4]))) do
+      local o = there(id)
+      local bHeld = false
+      for _, q in ipairs(o and hb:GetPanelsConnectedToControlPost(o) or {}) do if not tIsGone[q] then bHeld = true end end
+      if bHeld then tOdd[#tOdd + 1] = "a post somebody has built on stays: " .. tostring(id) elseif o then tDelP[#tDelP + 1] = o tIsGone[o] = true end
+    end
+  end
   local h = bLocal and ed:CreateUndoOperationsHierarchy() or prevCreate(ed)
   -- as the game's fence tool sets its hierarchy up (HabitatBoundaryEditMode._CreateChangeListHierarchy, _HandleLakesInLimbo)
   pcall(function() h:SetBoundaryEditPreviewModeModifyVolumes(true) end)
@@ -4570,7 +4806,9 @@ local function applyBarrier(a, bLocal)
   end)
   if not okLL then L("fence: water kept aside -> " .. tostring(errLL)) end
   h:BeginVolumeModificationsBlock()
-  local tNew, tNewPanels, tNewProps, tHabNew, nChg = {}, {}, {}, {}, 0
+  local tNew, tNewPanels, tNewProps, tHabNew, tHabGone, nChg = {}, {}, {}, {}, {}, 0
+  local bMoved
+  local okB, errB = pcall(function()
   -- a habitat that is there already keeps the number it has in this game (a gate moved, a visitor's way in put beside the first one)
   if a[14] and a[14] ~= "" then
     for _, x in ipairs((decList(a[14]))) do
@@ -4578,20 +4816,30 @@ local function applyBarrier(a, bLocal)
       if not n then error("not a habitat: " .. tostring(x)) end
       n = math.tointeger(tonumber(n))
       if sKey:find("^[LR]Q") then
-        local d, bLeft = existing(sKey:sub(2)):GetAllData(), sKey:sub(1, 1) == "L"
+        -- (the panel it is named by may be gone by now: a gate put back in a fence somebody has taken away)
+        local o, bLeft = there(sKey:sub(2)), sKey:sub(1, 1) == "L"
+        local d = o and o:GetAllData()
+        if not d then tHabGone[n] = true else
         if not at(d.vBasePosStart, pv(sKey:match("^..([^>]+)"))) then bLeft = not bLeft end   -- (the same panel, drawn the other way)
         tHabNew[n] = bLeft and d.nLeftHabitatID or not bLeft and d.nRightHabitatID or nil
         -- (the one a new gate makes: it has a number there already, none here)
         if not tHabNew[n] then
-          if not a[6] or a[6] == "" then error("no habitat behind the panel " .. sKey) end
-          tHabNew[n] = HD.freeHabitat(n, tHabNew)
+          if a[6] and a[6] ~= "" then tHabNew[n] = HD.freeHabitat(n, tHabNew)
+          elseif a.bPlan then tHabGone[n] = true
+          -- (the game works out by itself whose fence it is. Refused, the whole edit was missing in both guests' games for 77 s, until the fences were
+          -- compared, 27/12/2026)
+          else tHabGone[n] = true tOdd[#tOdd + 1] = "no habitat behind the panel " .. sKey end
         end
-      else tHabNew[n] = api.world.GetWorldAPIs().habitat:GetHabitatIDFromEntityID(HD.habitatAt(sKey)) end
+        end
+      else
+        local okH, e = pcall(HD.habitatAt, sKey)
+        if okH then tHabNew[n] = api.world.GetWorldAPIs().habitat:GetHabitatIDFromEntityID(e) else tHabGone[n] = true tOdd[#tOdd + 1] = tostring(e) end
+      end
     end
   end
   -- (made by the game's own function: not made a second time)
-  local bMoved = HD.gateMoved(a, hb, bcl, all(), fenceAt)
-  if bMoved then a[2], a[3], a[4], a[5], a[12], a[13] = "", "", "", "", "", ""
+  bMoved = HD.gateMoved(a, hb, bcl, all(), fenceAt)
+  if bMoved then tDelP, tDelQ = {}, {} a[2], a[3], a[4], a[5], a[12], a[13] = "", "", "", "", "", ""
   elseif HD.selMoved(a, hb, bcl, existing, fenceAt) then bMoved = true a[12], a[13] = "", "" end
   if a[6] and a[6] ~= "" then
     for _, t in ipairs((decList(a[6]))) do
@@ -4613,41 +4861,103 @@ local function applyBarrier(a, bLocal)
     for _, t in ipairs((decList(a[2]))) do
       local id = t.nEntityID t.nEntityID = nil
       HD.fenceKind(t.sBoundaryType)
-      HD.colours(t) local o = hb:CreateNewControlPost() o:FillData(t) bcl:AddControlPost(o)
-      tNew[#tNew + 1] = { id = id, o = o }
+      HD.colours(t)
+      -- (somebody else has put one at that very place: that one is used)
+      local o
+      for _, x in ipairs(t.vPos and HD.fencesAt(v3(t.vPos)).posts or {}) do if not tIsGone[x.o] and at(x.d.vPos, t.vPos) then o = x.o end end
+      if o then tOdd[#tOdd + 1] = "a post stands there already" else o = hb:CreateNewControlPost() o:FillData(t) bcl:AddControlPost(o) end
+      tNew[#tNew + 1] = { id = id, o = o, v = t.vPos }
     end
   end
   -- posts changed where they stand: the panels are still given the post itself, not what it becomes
   local tChg = {}
   local function pairsOf(sList, fn) if sList and sList ~= "" then local t = decList(sList) for i = 1, #t - 1, 2 do if type(t[i]) ~= "string" or type(t[i + 1]) ~= "table" then error("changed fence not understood") end fn(t[i], t[i + 1]) end end end
+  local tMoves, tOnto = {}, {}
+  pairsOf(a[12], function(sOld) local okO, o = pcall(existing, sOld) if okO then tMoves[o] = true end end)
+  -- (the post, or the panel, of somebody else that stands where one is going: there is only ever one at a place)
+  local function postOn(v, o) for _, x in ipairs(v and HD.fencesAt(v3(v)).posts or {}) do if x.o ~= o and not tIsGone[x.o] and not tMoves[x.o] and at(x.d.vPos, v) then return x.o end end end
+  local function panelOn(t, o)
+    for _, x in ipairs(HD.fencesAt(v3(t.vBasePosStart)).panels) do
+      local p, w = x.d.vBasePosStart, x.d.vBasePosEnd
+      if x.o ~= o and not tIsGone[x.o] and (at(p, t.vBasePosStart) and at(w, t.vBasePosEnd) or at(p, t.vBasePosEnd) and at(w, t.vBasePosStart)) then return x.o end
+    end
+  end
   pairsOf(a[12], function(sOld, t)
     -- (the game turns the posts next to a change a little: one that is not here is no reason to refuse the fence)
     local okO, o = pcall(existing, sOld)
     if not okO then
-      if not t.vPos or (t.vPos - pv(sOld:sub(2))):Length() > 0.02 then error(o) end
+      if not t.vPos or (t.vPos - pv(sOld:sub(2))):Length() > 0.02 then tOdd[#tOdd + 1] = "gone already: " .. tostring(sOld) end
       L("a changed post is not here: " .. tostring(sOld)) return
     end
     HD.fenceKind(t.sBoundaryType)
+    local oOn = postOn(t.vPos, o)
+    if oOn then   -- (its panels are given that post; it goes itself when it holds nothing any more)
+      if t.nEntityID then tChg[t.nEntityID] = oOn end
+      tOnto[#tOnto + 1] = o
+      tOdd[#tOdd + 1] = "a post stands already where one was moved to"
+      return
+    end
     if t.nEntityID then tChg[t.nEntityID] = o end
     t.nEntityID = nil
     HD.colours(t) local n = hb:CreateNewControlPost() n:FillData(t) bcl:ChangeControlPost(o, n)
+    -- (a panel somebody has joined to it since goes with it, as with the tool: it stayed behind, away from its post)
+    local vWas = o:GetAllData().vPos
+    if t.vPos and not at(vWas, t.vPos) then
+      for _, q in ipairs(hb:GetPanelsConnectedToControlPost(o) or {}) do
+        if not tIsGone[q] then
+          local d = q:GetAllData()
+          d.nEntityID = nil
+          if d.oStartControlPost == o then d.vBasePosStart = t.vPos end
+          if d.oEndControlPost == o then d.vBasePosEnd = t.vPos end
+          local w = hb:CreateNewPanel() w:FillData(d) bcl:ChangePanel(q, w)
+          tOdd[#tOdd + 1] = "a panel joined to it since moves too"
+        end
+      end
+    end
   end)
-  local function post(id, v) for _, p in ipairs(tNew) do if p.id == id then return p.o end end return tChg[id] or existing(id, v) end
-  local tGone = {}
+  -- (the post of a panel; one that is not here any more is made again, from what the panel says of it)
+  local function post(t, k, v, nHigh, vDir)
+    local id = t["id" .. k]
+    for _, p in ipairs(tNew) do if p.id == id and (id ~= nil or p.v and v and at(p.v, v)) then return p.o end end
+    if id ~= nil and tChg[id] then return tChg[id] end
+    local ok, o = pcall(existing, id, v)
+    if ok and o and not tIsGone[o] then return o end
+    if bLocal or not v or not nHigh then error(ok and "a post that goes" or o, 0) end
+    o = hb:CreateNewControlPost()
+    o:FillData({ vPos = v, nWorldHeight = nHigh, sBoundaryType = t.sBoundaryType, vDir = vDir or require("Vector3"):new(0, 0, 1) })
+    bcl:AddControlPost(o)
+    tNew[#tNew + 1] = { id = id, o = o, v = v }
+    tOdd[#tOdd + 1] = "a post is made again at " .. v3(v)
+    return o
+  end
+  local function ends(t) return post(t, "oStartControlPost", t.vBasePosStart, t.nWorldHeightStart, t.vDirStart), post(t, "oEndControlPost", t.vBasePosEnd, t.nWorldHeightEnd, t.vDirEnd) end
+  local tGone, tHeld = {}, {}
   pairsOf(a[13], function(sOld, t)
+    if tNot[sOld] then return end   -- (gone here)
     local o = existing(sOld)
     local d = o:GetAllData()
+    if d.oAttachedProp and not tIsGone[d.oAttachedProp] then
+      for _, p in ipairs(tNewProps) do if p.id == t.idoAttachedProp and t.idoAttachedProp ~= nil then tOdd[#tOdd + 1] = "it has a gate already" return end end
+    end
     tGone[#tGone + 1] = o
     -- (its gate and the habitats on its two sides, when it still has them, are the ones it has in this game)
     if t.idoAttachedProp then
       t.oAttachedProp = d.oAttachedProp
-      for _, p in ipairs(tNewProps) do if p.id == t.idoAttachedProp then t.oAttachedProp = p.o end end
+      for _, p in ipairs(tNewProps) do if p.id == t.idoAttachedProp then t.oAttachedProp, p.bUsed = p.o, true end end
+    elseif d.oAttachedProp and not tIsGone[d.oAttachedProp] then   -- (somebody has put a gate in it since: a gate without its panel would stay behind)
+      t.oAttachedProp = d.oAttachedProp
+      tOdd[#tOdd + 1] = "it has a gate by now"
     end
     t.nEntityID, t.idoAttachedProp, t.sGate, t.vGate, t.vGateDir, t.nMoveY = nil, nil, nil, nil, nil, nil
     if t.nLeftHabitatID then t.nLeftHabitatID = tHabNew[t.nLeftHabitatID] or d.nLeftHabitatID end
     if t.nRightHabitatID then t.nRightHabitatID = tHabNew[t.nRightHabitatID] or d.nRightHabitatID end
-    t.oStartControlPost, t.oEndControlPost = post(t.idoStartControlPost, t.vBasePosStart), post(t.idoEndControlPost, t.vBasePosEnd)
+    t.oStartControlPost, t.oEndControlPost = ends(t)
     t.idoStartControlPost, t.idoEndControlPost = nil, nil
+    if panelOn(t, o) then
+      tDelQ[#tDelQ + 1] = o
+      tOdd[#tOdd + 1] = "a panel stands already where one was moved to"
+      return
+    end
     HD.colours(t)
     HD.fenceKind(t.sBoundaryType)
     local n = hb:CreateNewPanel() n:FillData(t) bcl:ChangePanel(o, n)
@@ -4656,14 +4966,18 @@ local function applyBarrier(a, bLocal)
   if a[3] ~= "" then
     for _, t in ipairs((decList(a[3]))) do
       local id = t.nEntityID t.nEntityID = nil
-      t.oStartControlPost, t.oEndControlPost = post(t.idoStartControlPost, t.vBasePosStart), post(t.idoEndControlPost, t.vBasePosEnd)
+      t.oStartControlPost, t.oEndControlPost = ends(t)
+      -- (two players who close the same gap at the same moment: one panel, not two in each other)
+      if panelOn(t) then tOdd[#tOdd + 1] = "a panel stands there already" else
       t.idoStartControlPost, t.idoEndControlPost = nil, nil
-      t.nLeftHabitatID, t.nRightHabitatID = tHabNew[t.nLeftHabitatID or -1] or t.nLeftHabitatID, tHabNew[t.nRightHabitatID or -1] or t.nRightHabitatID
+      -- (a habitat that is gone here: its number may be another one's by now)
+      for _, k in ipairs({ "nLeftHabitatID", "nRightHabitatID" }) do local n = t[k] or -1 if tHabNew[n] then t[k] = tHabNew[n] elseif tHabGone[n] then t[k] = nil end end
       if t.idoAttachedProp then
-        for _, p in ipairs(tNewProps) do if p.id == t.idoAttachedProp then t.oAttachedProp = p.o end end
+        for _, p in ipairs(tNewProps) do if p.id == t.idoAttachedProp then t.oAttachedProp, p.bUsed = p.o, true end end
         -- (a panel changed under a gate that stays: the gate standing between its two ends)
         if not t.oAttachedProp then t.oAttachedProp = HD.gateOn(all(), t.vBasePosStart, t.vBasePosEnd) end
         if not t.oAttachedProp then error("no gate for a panel") end
+        tHeld[t.oAttachedProp] = true
         t.idoAttachedProp = nil
       end
       t.sGate, t.vGate, t.vGateDir, t.nMoveY = nil, nil, nil, nil
@@ -4671,18 +4985,38 @@ local function applyBarrier(a, bLocal)
       HD.fenceKind(t.sBoundaryType)
       local o = hb:CreateNewPanel() o:FillData(t) bcl:AddPanel(o)
       tNewPanels[#tNewPanels + 1] = { id = id, o = o }
+      end
     end
   end
-  for _, p in ipairs(tNewProps) do bcl:AddAttachableProp(p.o) end   -- (after the panel that holds it)
+  for i = #tNewProps, 1, -1 do   -- (after the panel that holds it; without one it is not made)
+    if tNewProps[i].bUsed or bMoved then bcl:AddAttachableProp(tNewProps[i].o) else tOdd[#tOdd + 1] = "a gate without its panel" table.remove(tNewProps, i) end
+  end
   local function gone(o) local n = o:GetAllData().nEntityID if n then MPZ.Coop.tFences[n] = nil end return o end
-  if a[5] and a[5] ~= "" then for _, id in ipairs((decList(a[5]))) do local o = gone(existing(id)) tGone[#tGone + 1] = o bcl:RemovePanel(o) end end
-  if a[4] and a[4] ~= "" then for _, id in ipairs((decList(a[4]))) do bcl:RemoveControlPost(gone(existing(id))) end end
-  if a[7] and a[7] ~= "" then for _, id in ipairs((decList(a[7]))) do HD.gateOff(hb, bcl, existing(id), tGone) end end
+  for _, o in ipairs(tDelQ) do
+    local g = not bMoved and o:GetAllData().oAttachedProp
+    if g and not tIsGone[g] and not tHeld[g] then   -- (put in it by somebody else since: it goes with its panel)
+      tIsGone[g] = true
+      tDelG[#tDelG + 1] = g
+      tOdd[#tOdd + 1] = "its gate goes too"
+    end
+    gone(o) tGone[#tGone + 1] = o bcl:RemovePanel(o)
+  end
+  for _, o in ipairs(tOnto) do
+    local bHeld = false
+    for _, q in ipairs(hb:GetPanelsConnectedToControlPost(o) or {}) do if not tIsGone[q] then bHeld = true end end
+    if not bHeld then tDelP[#tDelP + 1] = o end
+  end
+  for _, o in ipairs(tDelP) do bcl:RemoveControlPost(gone(o)) end
+  for _, o in ipairs(tDelG) do HD.gateOff(hb, bcl, o, tGone) end
   if a.fnEdit then a.fnEdit(bcl, hb, all) end   -- (the tests: what the tool of the game does)
   -- (as the tool of the game does before it shows its change)
   if (a.fnEdit or bMoved or #tNewProps > 0) and bcl.RefreshAdjacentPosts then bcl:RefreshAdjacentPosts() end
   if a[8] and #a[8] + #(a[9] or "") + #(a[10] or "") + #(a[11] or "") > 0 then HD.applyRoofs(a, hb, bcl) end
-  h:EndVolumeModificationsBlock()
+  end)
+  h:EndVolumeModificationsBlock()   -- (whatever happened: a block left open is the game's)
+  if not okB then error(errB, 0) end
+  if #tOdd > 0 then HD.bFenceOdd = true L("fence: " .. table.concat(tOdd, "; "):sub(1, 400)) end
+  if #tOdd > 0 and not bcl:HasChanges() then return "OK|BARRIER|SAME|odd" end
   local fPreview, fCommit = bLocal and undo.PreviewChangeList or prevPreview, bLocal and undo.CommitPreview or prevCommit
   if bLocal then wait(function() return not api.undo.IsPreviewingChangeList() end) else acquire() end
   local cl = h:GetFullUndoChangeList()
@@ -4709,9 +5043,189 @@ local function applyBarrier(a, bLocal)
     if n then MPZ.Coop.tFences[n] = n end
     if p.id then tBMap[p.id] = n end   -- (the tests name them)
   end end
-  return "OK|BARRIER|posts=" .. #tNew .. " panels=" .. #tNewPanels .. " gates=" .. #tNewProps .. " changed=" .. nChg
+  return "OK|BARRIER|posts=" .. #tNew .. " panels=" .. #tNewPanels .. " gates=" .. #tNewProps .. " changed=" .. nChg .. (#tOdd > 0 and "|odd" or "")
 end
 H.BARRIER = function(a) return HD.placeTwice(function(x) return applyBarrier(x, false) end, a) end   -- (a fence that failed is not there: the same message again)
+-- A change that was not made whole in every game cannot be undone the same way in all of them: what is older than now is settled, for everybody
+HD.fenceEnd = function()
+  HD.bFenceOdd = nil
+  if type(undo.ClearHistory) == "function" then undo.ClearHistory() end
+end
+-- FENCETRUTH|slot or "all"|places    (never sent: the host asks itself, HD.fenceAsk)
+H.FENCETRUTH = function(a)
+  if MPZ.sCoopPeer or nFrom ~= 0 or HD.nTruth <= 0 then return "OK|FENCETRUTH" end
+  HD.nTruth = HD.nTruth - 1
+  acquire()
+  wait(function() return not api.undo.IsBusy() end)
+  local tPos = {}
+  for x in tostring(a[3]):gmatch("[^;]+") do tPos[#tPos + 1] = x end
+  for i = 1, #tPos, 60 do
+    local sPos = table.concat(tPos, ";", i, math.min(#tPos, i + 59))
+    local s = HD.fenceTruth(sPos)
+    if a[2] == "all" then for _, k in ipairs(peers()) do HD.tell(k, s) end else HD.tell(tonumber(a[2]), s) end
+    HD.fenceEdit("fix", sPos)
+  end
+  if HD.bFenceOdd then HD.fenceEnd() end
+  return "OK|FENCETRUTH"
+end
+-- How the fences look at these places, as the message below.
+HD.fenceTruth = function(sPos)
+  local x, t, tLone, tHeld = HD.fencesAt(sPos), {}, {}, {}
+  for _, p in ipairs(x.panels) do
+    t[#t + 1] = HD.fenceText(p.o, p.d)
+    for _, q in pairs({ p.d.vBasePosStart, p.d.vBasePosEnd }) do tHeld[#tHeld + 1] = q end
+  end
+  for _, p in ipairs(x.posts) do
+    local b = false
+    for _, v in ipairs(tHeld) do if fenceAt(v, p.d.vPos) then b = true break end end
+    if not b then tLone[#tLone + 1] = HD.fenceData(p.o, p.d.nEntityID) end
+  end
+  return "FENCEFIX|" .. table.concat(t, "\30") .. "||" .. sPos .. "|" .. table.concat(tLone, "~") .. "|" .. HD.habitatsIn(t, x.panels)
+end
+-- Which habitats do the numbers in these texts of panels and gates name? A number is not the same habitat in every game, and a gate made again for a
+-- habitat that is there got a new number: refused (an aquarium with its gate beside the post that was moved, 27/12/2026). As the 14th field of BARRIER:
+-- "number=side and a panel of it that is not in tTouched", or its place. Only the habitats that are there now.
+HD.habitatsIn = function(tText, tTouched)
+  local tNum, tR, tHab, tBad = {}, {}, HD.habitatNames(), {}
+  for _, s in ipairs(tText) do for _, sKey in ipairs({ "nHabitatID", "nLeftHabitatID", "nRightHabitatID" }) do for n in s:gmatch("%f[%a]" .. sKey .. "=[in](%d+)") do tNum[math.tointeger(tonumber(n)) or 0] = true end end end
+  local function key(d) local sA, sB = v3(d.vBasePosStart), v3(d.vBasePosEnd) return sA < sB and sA .. sB or sB .. sA end
+  for _, p in ipairs(tTouched) do tBad[key(p.d)] = true end
+  for n in pairs(tNum) do if n > 0 and tHab[n] then
+    local sName
+    local ok, t = pcall(hb.GetBoundaryObjectsForHabitat, hb, n)
+    for o in pairs(ok and type(t) == "table" and t.tPanels or {}) do
+      local d = o:GetAllData()
+      if not sName and (d.nLeftHabitatID == n) ~= (d.nRightHabitatID == n) and not tBad[key(d)] then sName = (d.nLeftHabitatID == n and "L" or "R") .. "Q" .. v3(d.vBasePosStart) .. ">" .. v3(d.vBasePosEnd) end
+    end
+    tR[#tR + 1] = enc(string.format("%d", n) .. "=" .. (sName or tHab[n]))
+  end end
+  table.sort(tR)
+  return table.concat(tR, "~")
+end
+-- FENCEFIX|panels||places|posts alone      the host puts the fences of a guest right at these places (HD.fenceAsk). A panel: its two posts, itself
+-- and its gate as data() writes them, "\30" between two panels and "\29" inside one. Whatever else stands there goes, the panels, gates and
+-- posts there are these.
+HD.fenceText = function(o, d)
+  local p, q, g = d.oStartControlPost, d.oEndControlPost, d.oAttachedProp
+  return table.concat({ p and HD.fenceData(p, p:GetAllData().nEntityID) or "", q and HD.fenceData(q, q:GetAllData().nEntityID) or "",
+    HD.fenceData(o, d.nEntityID), g and HD.fenceData(g, g:GetAllData().nEntityID) or "" }, "\29")
+end
+-- is it the same panel, or post: how high, which kind, how curved, its colours (nothing of what differs from game to game: numbers, wear, habitats)
+HD.fenceSame = function(x, y)
+  local bTurned = x.vBasePosStart and not fenceAt(x.vBasePosStart, y.vBasePosStart)
+  local tNo = { nEntityID = true, nRandomUVLengthOffset = true, nDurability = true, nMaxDurability = true, nLeftHabitatID = true, nRightHabitatID = true, nHabitatID = true, nMoveY = true, bHabitatWall = true,
+    vBasePosStart = true, vBasePosEnd = true, vGate = true, vGateDir = true, sGate = true, vDir = true }
+  local function other(k) if not bTurned then return k end if k:find("Start$") then return (k:gsub("Start$", "End")) end return (k:gsub("End$", "Start")) end
+  for _, t in ipairs({ { x, y }, { y, x } }) do
+    for k, v in pairs(t[1]) do
+      if not tNo[k] and not k:find("^ido") then
+        local w = t[2][other(k)]
+        if type(v) == "number" then if type(w) ~= "number" or math.abs(math.abs(v) - math.abs(w)) > 0.02 then return false end
+        elseif type(v) == "vector3" then if type(w) ~= "vector3" or not k:find("^vDir") and not fenceAt(v, w) or k:find("^vDir") and not bTurned and (tonumber(x.nSmoothness) or 0) > 0 and (v - w):Length() > 0.05 then return false end
+        elseif v ~= w then return false end
+      end
+    end
+  end
+  return true
+end
+HD.fencePlan = function(a)   -- the change that makes it so (nil: it is), or false: not understood
+  local tAll = allFences()
+  local tAtPos = HD.fencesAt(a[4] or "")
+  for _, l in ipairs({ tAtPos.posts, tAtPos.panels }) do for _, x in ipairs(l) do tAll.add(x.o) if x.d.oAttachedProp then tAll.add(x.d.oAttachedProp) end end end
+  local function postAt(v) for _, x in ipairs(tAll) do if not x.d.sPropName and x.d.vPos and fenceAt(x.d.vPos, v) then return x end end end
+  -- (the post at that end of a panel that has both: there it is, wherever its own place says. A post beside a fence that was undone settles a little)
+  local function endPost(x, v)
+    local o = x and (fenceAt(x.d.vBasePosStart, v) and x.d.oStartControlPost or x.d.oEndControlPost)
+    return o and { o = o, d = o:GetAllData() } or nil
+  end
+  -- (two posts can stand in one place: it is as it should be when one of them is)
+  local function samePost(v, d) for _, x in ipairs(tAll) do if not x.d.sPropName and x.d.vPos and fenceAt(x.d.vPos, v) and HD.fenceSame(dec(HD.fenceData(x.o, x.d.nEntityID)), d) then return true end end end
+  local tGone = {}
+  local function panelAt(vA, vB) for _, x in ipairs(tAll) do local p, q = x.d.vBasePosStart, x.d.vBasePosEnd if p and not tGone[x.d.nEntityID] and (fenceAt(p, vA) and fenceAt(q, vB) or fenceAt(p, vB) and fenceAt(q, vA)) then return x end end end
+  local tP, tQ, tG, tRemP, tRemQ, tRemG, tChP, tChQ, tSeen, tEnds, tKeep, tLoose = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+  local function away(x, bGate)
+    tGone[x.d.nEntityID] = true
+    tRemQ[#tRemQ + 1] = enc("Q" .. v3(x.d.vBasePosStart) .. ">" .. v3(x.d.vBasePosEnd))
+    if bGate then tRemG[#tRemG + 1] = enc("A" .. v3(x.d.oAttachedProp:GetAllData().vPos)) end
+    tLoose[#tLoose + 1], tLoose[#tLoose + 2] = x.d.vBasePosStart, x.d.vBasePosEnd
+    for _, p in pairs({ x.d.oStartControlPost, x.d.oEndControlPost }) do tAll.add(p) for _, q in ipairs(hb:GetPanelsConnectedToControlPost(p) or {}) do tAll.add(q) end end
+  end
+  local tItems = {}
+  for sItem in ((a[2] or "") .. "\30"):gmatch("(.-)\30") do
+    local b = {} for x in (sItem .. "\29"):gmatch("(.-)\29") do b[#b + 1] = x end
+    if b[3] then
+      local q = dec(b[3])
+      if type(q) ~= "table" or not q.vBasePosStart or not q.vBasePosEnd then return false end
+      tItems[#tItems + 1] = { b = b, q = q }
+      local x = panelAt(q.vBasePosStart, q.vBasePosEnd)
+      if x then tKeep[x.d.nEntityID] = true end
+    end
+  end
+  for _, x in ipairs(tAtPos.panels) do if not tKeep[x.d.nEntityID] and not tGone[x.d.nEntityID] then away(x, x.d.oAttachedProp ~= nil) end end
+  for _, it in ipairs(tItems) do
+    local b, q = it.b, it.q
+    local x = panelAt(q.vBasePosStart, q.vBasePosEnd)
+    if x and not (HD.postIn(x.d.oStartControlPost) and HD.postIn(x.d.oEndControlPost)) then away(x, x.d.oAttachedProp ~= nil) x = nil end   -- (a panel that lost a post is made again)
+    local bGate, g = (b[4] or "") ~= "", x and x.d.oAttachedProp
+    for i, v in ipairs({ q.vBasePosStart, q.vBasePosEnd }) do
+      tEnds[#tEnds + 1] = v
+      local p = postAt(v)
+      if not p then
+        p = endPost(x, v)
+        if p then L("fence: the post of a panel at " .. v3(v) .. " stands at " .. v3(p.d.vPos)) tSeen[v3(v)] = true end
+      end
+      if not tSeen[v3(v)] and (b[i] or "") ~= "" then
+        tSeen[v3(v)] = true
+        if not p then tP[#tP + 1] = b[i]
+        elseif x and not samePost(v, dec(b[i])) then tChP[#tChP + 1] = enc("P" .. v3(p.d.vPos)) .. "~" .. b[i] end
+      end
+    end
+    if not x then
+      tQ[#tQ + 1] = b[3]
+      if bGate then tG[#tG + 1] = b[4] end
+    else
+      local h = bGate and dec(b[4])
+      local dG = g and g:GetAllData()
+      local bSameGate = not bGate and not g or bGate and g and type(h) == "table" and h.sPropName == dG.sPropName and h.vPos and fenceAt(h.vPos, dG.vPos)
+      if not bSameGate then
+        if g then tRemG[#tRemG + 1] = enc("A" .. v3(dG.vPos)) end
+        if bGate then tG[#tG + 1] = b[4] end
+      end
+      if not bSameGate or not HD.fenceSame(dec(HD.fenceData(x.o, x.d.nEntityID)), q) then tChQ[#tChQ + 1] = enc("Q" .. v3(x.d.vBasePosStart) .. ">" .. v3(x.d.vBasePosEnd)) .. "~" .. b[3] end
+    end
+  end
+  -- a post alone, at the host: here too
+  for sPost in ((a[5] or "") .. "~"):gmatch("(.-)~") do
+    local d = sPost ~= "" and dec(sPost)
+    if type(d) == "table" and d.vPos then tEnds[#tEnds + 1] = d.vPos if not postAt(d.vPos) then tP[#tP + 1] = sPost end end
+  end
+  -- (a post that no panel uses any more goes with its panels)
+  for _, x in ipairs(tAtPos.posts) do tLoose[#tLoose + 1] = x.d.vPos end
+  for _, v in ipairs(tLoose) do
+    local bUsed, sAt = false, v3(v)
+    for _, w in ipairs(tEnds) do if fenceAt(w, v) then bUsed = true end end
+    for _, x in ipairs(tAll) do if x.d.vBasePosStart and not tGone[x.d.nEntityID] and (fenceAt(x.d.vBasePosStart, v) or fenceAt(x.d.vBasePosEnd, v)) then bUsed = true break end end
+    local p = not bUsed and postAt(v)
+    if p and not tSeen["x" .. sAt] then tSeen["x" .. sAt] = true tRemP[#tRemP + 1] = enc("P" .. v3(p.d.vPos)) end
+  end
+  if #tQ + #tRemQ + #tChQ + #tP + #tRemP + #tRemG + #tG + #tChP == 0 then return nil end
+  L("fence put right: " .. #tP .. "/" .. #tQ .. "/" .. #tG .. " posts, panels, gates made, " .. #tRemP .. "/" .. #tRemQ .. "/" .. #tRemG .. " taken away, " .. #tChP .. "/" .. #tChQ .. " changed")
+  for i = 1, math.min(#tP, 4) do local d = dec(tP[i]) L("  a post is missing at " .. (type(d) == "table" and d.vPos and v3(d.vPos) or "?")) end
+  local t = { "BARRIER", table.concat(tP, "~"), table.concat(tQ, "~"), table.concat(tRemP, "~"), table.concat(tRemQ, "~"), table.concat(tG, "~"), table.concat(tRemG, "~") }
+  -- (the habitats: as the other game named them)
+  local sHab = a[6] or ""
+  if #tChP + #tChQ > 0 or #tQ + #tG > 0 and sHab ~= "" then for i = 8, 11 do t[i] = "" end t[12], t[13], t[14] = table.concat(tChP, "~"), table.concat(tChQ, "~"), sHab end
+  t.bPlan = true
+  return t
+end
+H.FENCEFIX = function(a)
+  if not MPZ.sCoopPeer then return "REFUSED|FENCEFIX" end   -- (only the host says so)
+  local t = HD.fencePlan(a)
+  if t == false then return "REFUSED|FENCEFIX|not understood" end
+  local r = t and tostring(applyBarrier(t, false)):gsub("|BARRIER", "|FENCEFIX", 1) or "OK|FENCEFIX|0"
+  if r:sub(1, 3) == "OK|" and (t or HD.bFenceOdd) then HD.fenceEnd() end
+  return r
+end
 -- test helper: plays a barrier message as if the local player had built it (so that it gets sent)
 MPZ.Coop.LocalBarrier = function(sMsg, fnEdit)
   local a = { fnEdit = fnEdit } for part in (sMsg .. "|"):gmatch("(.-)|") do a[#a + 1] = part end
@@ -5058,6 +5572,7 @@ HD.tBackOf, HD.tBackFor, HD.tBpName, HD.tBpNo = {}, {}, setmetatable({}, { __mod
 -- the answer to such a change, with the name of the change when it is refused (an error is not one: that game may have stopped halfway, the zoo is sent)
 HD.answer = function(a, res)
   res = tostring(res)
+  if a and a.sKey and a[1] == "BARRIER" and (res:sub(1, 6) == "ERROR|" or res:find("|odd", 1, true)) then return res .. "\31" .. a.sKey end   -- (HD.fenceSaid)
   if not a or res:sub(1, 8) ~= "REFUSED|" or res:find("|synchronising", 1, true) then return res end
   if a[1] == "HPRINT" and a[4] and a[4] ~= "" then return res .. "\31" .. a[4] end
   if not a.sKey or not HD.tTakeable[a[1]] then return res end
@@ -5260,6 +5775,7 @@ HD.atTools(function()
     HD.ticketWatch()
     if MPZ.sCoopPeer and not tMapped[1] and MPZ.nTicks % 300 == 1 or MPZ.sCoopPeer and not tMapped[1] and not bAsked then bAsked = true N.send("IDS|ASK") end
     if MPZ.nTicks % 60 == 0 then lateFlush() end
+    if HD.nHandCheck then if MPZ.nTicks > HD.nHandCheck then HD.nHandCheck = nil else pcall(HD.fenceHand) end end
     if co ~= coSeen then coSeen = co MPZ.Coop.tAct = co and api.time.GetTotalTimeUnscaled() or nil end   -- (since when: link.lua)
     if co then bFresh = false end   -- (an action of several frames is running: what is read after it has waited)
     local bAway = HD.away ~= nil and HD.away()
@@ -5361,8 +5877,12 @@ HD.atTools(function()
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "LAKEOP" or a[2] == "LPRINT") then uncovered("a lake the other game did not cut or join the same way: " .. s:sub(1, 80), k) end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "HANDLES" or a[2] == "HPRINT" or a[2] == "CHUNKS") and not (a[2] == "HPRINT" and HD.wasBack(k, a.sKey)) and not HD.takeBack(k, a, s) then tStats.nPathDiff = (tStats.nPathDiff or 0) + 1 uncovered("a path the other game did not change the same way: " .. s:sub(1, 80), k) end
             -- (in a real game of 25/12/2026 a path the other game refused was missing there to the end, and nobody was told)
-            if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "PATH" or a[2] == "DELCHUNK" or a[2] == "DELVOL" or a[2] == "OUTLINE") and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a path the other game could not make: " .. s:sub(1, 160), k) end
-            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "BARRIER" and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a fence the other game could not build: " .. s:sub(1, 80), k) end
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "PATH" or a[2] == "DELCHUNK" or a[2] == "DELVOL" or a[2] == "OUTLINE") and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a path the other game could not make: " .. s:sub(1, 160)) end
+            -- (what a guest asked and the host could not make as asked: the host tells by itself how it looks, HD.fenceAfter)
+            if a[2] == "BARRIER" and (a[1] == "ERROR" or s:find("|odd", 1, true)) then
+              if not MPZ.sCoopPeer and not HD.fenceSaid(k, a.sKey) then uncovered("a fence the other game could not build: " .. s:sub(1, 80)) end
+            elseif a[1] == "REFUSED" and a[2] == "BARRIER" and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a fence the other game could not build: " .. s:sub(1, 80)) end
+            if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "FENCEFIX" and a[3] ~= "synchronising" then uncovered("the fences could not be made the same: " .. s:sub(1, 80)) end
             if a[2] == "PLACE" and tonumber(a[3]) then
               if a[1] == "OK" then idsOf(k)[tonumber(a[3])] = tonumber(a[4]) end
               answered(k, { tonumber(a[3]) })
@@ -5394,7 +5914,7 @@ HD.atTools(function()
             if a.sKey then HD.US:Heard(a.sKey) if tForward[a[1]] then HD.kind(a.sKey, s) if MPZ.OwnUndo then MPZ.OwnUndo.Theirs(a.sKey, HD.movesOf(s)) end end end
             a.bBat = true
             MPZ.Coop.bBusy = true
-            co = coroutine.create(function() local ok, r = pcall(h, a) release() if not ok then error(r, 0) end return r end)
+            co = coroutine.create(function() local ok, r = pcall(h, a) if ("BARRIER,FENCEFIX,UNDO,REDO,TAKEBACK"):find(a[1], 1, true) then pcall(HD.fenceHand) end release() if not ok then error(r, 0) end return r end)
           else N.send_to(k, "ERROR|unknown|" .. tostring(a[1])) end
         end
       end
@@ -5422,6 +5942,8 @@ HD.atTools(function()
           if coFrom ~= 0 then N.send_to(coFrom, HD.answer(coA, res)) end   -- (0: this game itself)
           local okF, errF = pcall(forward, coA, res, coFrom)
           if not okF then L("forward error " .. tostring(errF)) end
+          okF, errF = pcall(HD.fenceAfter, coFrom, coA, res)
+          if not okF then L("fence error " .. tostring(errF)) end
           end
         end
       end

@@ -16,6 +16,11 @@
   begun meanwhile. (GMoon777)
 - **Fixed: another player demolished the object you were holding, and your game took nothing more of what the others built until you put the tool down.** Its preview was to be given back
   after the demolition, with a part in it that was gone. The tool is put down now. An action that arrives while you demolish the same object is looked at once more, too. (GMoon777)
+- **Two players who change the same fence at the same moment end up with the same fence.** Each game made its own change first and the other one after it: the fences were
+  different from then on, or the whole zoo was sent. The host now tells how these places look in its zoo, and the others make them so, without a load. (GMoon777)
+  - What somebody else has changed meanwhile is no error any more: what is gone is gone, a post that is missing is made again with its panel, one that somebody has built on stays.
+  - A piece of fence that another player takes away does not stay in the hands of the fence tool.
+  - After such a moment, what was done before it cannot be undone any more.
 - **Fixed: the species and the subject chosen on an information board, and the reach of an education speaker, reach the other players.** They
   stayed in the game of the player who chose them.
 - **Career: an undo as a stage ends rarely loads the zoo again.** At the end of some stages (the first levels above all) the game forgets what can
