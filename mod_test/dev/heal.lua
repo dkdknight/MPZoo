@@ -9,7 +9,7 @@
 -- too many, and a brush that levels the ground where it is higher or lower (TERRAIN); then it looks again.
 if MPZ.Heal and MPZ.Heal.Uninstall then pcall(MPZ.Heal.Uninstall) end
 local HD, H, N = MPZ.Coop.Look, MPZ.Coop.H, MPZ.Coop.N
-local M = { tJobs = {}, tPaths = {}, tLakeMsg = {}, tGaveUp = {}, tLakeTry = {}, nDone = 0, nGiven = 0 }
+local M = { tJobs = {}, tPaths = {}, tLakeMsg = {}, tGaveUp = {}, tLakeTry = {}, tShared = {}, nDone = 0, nGiven = 0 }
 MPZ.Heal = M
 MPZ.nHealGen = (MPZ.nHealGen or 0) + 1
 local nGen = MPZ.nHealGen
@@ -148,22 +148,26 @@ M.Look = function(sWhy, s, bLakes)   -- something may be different: looked at as
   if bLakes then M.Lakes() end
   local tP = {}
   for sP in tostring(s or ""):gmatch("%-?%d+%.?%d*,%-?%d+%.?%d*,%-?%d+%.?%d*") do if #tP < 6 then tP[#tP + 1] = sP end end
+  -- (nobody knows where: nothing can be looked at, the zoo has to be shared)
+  if #tP == 0 and not bLakes then L("... where is not known") return false end
   if MPZ.sCoopPeer then N.send("HEALQ|" .. tostring(sWhy):gsub("[|%c]", " "):sub(1, 120) .. "|" .. table.concat(tP, " "))
   else
-    HD.touched("UNDO|")
     if #tP > 0 then HD.touched("TERRAIN " .. table.concat(tP, " ")) end
   end
   return true
 end
 H.HEALQ = function(a)
-  if MPZ.sCoopPeer then return "REFUSED|HEALQ" end
-  if a[2] == "lakes" then HD.lakesAsk() else M.Look("a guest: " .. tostring(a[2]), a[3]) end
+  if MPZ.sCoopPeer or (a[2] or "") == "" then return "REFUSED|HEALQ" end
+  if a[2] == "lakes" and not MPZ.bNoHeal then HD.lakesAsk()
+  elseif MPZ.bNoHeal or not M.Look("a guest: " .. tostring(a[2]), a[3]) then HD.uncovered("a guest: " .. tostring(a[2]):sub(1, 120), HD.from()) end
   return "OK|HEALQ"
 end
 -- guest k has other paths or another ground around these places. -> true: it is dealt with, nobody has to be told
 M.Start = function(k, tPts)
   if MPZ.bNoHeal or MPZ.sCoopPeer then return false end
-  if M.tJobs[k] or now() - (M.tGaveUp[k] or -1e9) < 600 then return true end
+  if M.tJobs[k] then return true end   -- (its places are looked at again: HD.sameBack)
+  -- (it was given up and that guest is told to load the zoo: not again meanwhile. Loaded since: tGaveUp is empty, see below)
+  if now() - (M.tGaveUp[k] or -1e9) < 180 then return true end
   local t = {}
   for i, p in ipairs(tPts) do if i <= 8 then t[i] = text(p) end end
   if #t == 0 then return false end
@@ -179,10 +183,33 @@ local function over(k, job, bOk, sWhy)
   local x = M.tLakeTry[k]
   -- (the ground is another one now: two more tries for the lake; it was the same: the one that was left)
   if x and x.bGround == true then x.bGround, x.n, x.tAgain = "done", job.bGave and 1 or x.n, now() + 2 end
-  L("guest " .. k .. ": " .. (bOk and "as the host's again" or "NOT put right") .. " after " .. job.n .. " look(s), " .. tostring(sWhy))
-  if bOk then M.nDone = M.nDone + 1 return end
+  L("guest " .. k .. ": " .. (bOk == "nearly" and "left as it is, only the ground is a little higher or lower" or bOk and "as the host's again" or "NOT put right") .. " after " .. job.n .. " look(s), " .. tostring(sWhy))
+  if job.bGave then M.Settle() end
+  if bOk then if bOk == true then M.nDone = M.nDone + 1 end return end
   M.tGaveUp[k] = now()
-  HD.uncovered("the paths or the ground of a guest could not be put right")
+  -- (the zoo was loaded for the same places already, and they still do not look the same: loading it once more would not help)
+  local t, bNew = M.tShared[k] or {}, false
+  M.tShared[k] = t
+  for sP in job.sPts:gmatch("[^;]+") do
+    local p = xyz(sP)
+    local s = p and math.floor(p.x / 4 + 0.5) .. "," .. math.floor(p.z / 4 + 0.5)
+    if s and not t[s] then t[s] = true bNew = true end
+  end
+  if not bNew then L("guest " .. k .. ": the zoo was sent for these places before, not again") return end
+  HD.uncovered("the paths or the ground of a guest could not be put right", k)
+end
+-- What was given is in the guest's list of steps and not in the host's: an undo across it asked the host for a step it does not have, and the
+-- zoo was sent. What is older than the repair is settled for everybody (as after FENCEFIX). Done from a message of its own, when nothing is in hand.
+M.Settle = function()
+  local q = MPZ.Coop.tInject
+  if q and not M.bSettle then M.bSettle = true q[#q + 1] = { k = 0, s = "HEALEND" } end
+end
+H.HEALEND = function()
+  if MPZ.sCoopPeer or HD.from() ~= 0 or not M.bSettle then return "OK|HEALEND" end
+  M.bSettle = nil
+  HD.calm()
+  if HD.settle then HD.settle() end
+  return "OK|HEALEND"
 end
 -- the paths: -> how many messages went
 local function fixPaths(k, job, r, tH, tG, tChunk, tOf)
@@ -241,6 +268,8 @@ H.HEALA = function(a)
   if not job or tostring(job.no) ~= a[2] or not job.bAsked then return "OK|HEALA" end
   job.bAsked = nil
   HD.calm()
+  -- (something was built there between the question and the answer: what the guest saw is older than what stands here)
+  if job.bTouched and (job.nRedo or 0) < 20 then job.bTouched, job.nRedo, job.tNext = nil, (job.nRedo or 0) + 1, now() + 3 return "OK|HEALA" end
   local tH, tG = M.Rays(job.sPts, HD.volPrint(job.sPts)), M.Rays(job.sPts, a[3])
   if not tH or not tG or #tH ~= #tG then over(k, job, false, "the pictures can't be compared") return "OK|HEALA" end
   local r, nBad, nAll = M.Compare(tH, tG)
@@ -248,6 +277,7 @@ H.HEALA = function(a)
   local nFew = math.max(2, nAll // 25)
   local s = #r.missing .. " missing, " .. #r.extra .. " too many, " .. #r.other .. " other, ground " .. #r.ground .. " of " .. nAll
   L("guest " .. k .. ", look " .. job.n .. ": " .. s)
+  local function rest() return nBad <= nFew and "nearly" end
   local bPath = #r.missing + #r.extra + #r.other > nFew
   local sNext, nNew = M.Next(job, tH, r)
   if nNew == 0 and nBad <= nFew and #r.ground <= nFew then over(k, job, true, s) return "OK|HEALA" end
@@ -255,7 +285,7 @@ H.HEALA = function(a)
   local nScore = (#r.missing + #r.extra + #r.other) * 10 + #r.ground
   if job.nBest and nScore >= job.nBest then job.nSame = job.nSame + 1 else job.nBest, job.nSame = nScore, 0 end
   if nNew > 0 then job.nBest, job.nSame, job.nMore = nil, 0, (job.nMore or 0) + 1 end   -- (more is looked at: not to be compared)
-  if job.n >= nRounds + (job.nMore or 0) or job.nSame >= 3 then over(k, job, nBad <= nFew, s) return "OK|HEALA" end
+  if job.n >= nRounds + (job.nMore or 0) or job.nSame >= 3 then over(k, job, rest(), s) return "OK|HEALA" end
   local tChunk, tOf = {}, {}
   for _, x in ipairs(split(a[4], ";")) do tChunk[#tChunk + 1] = xyz(x) end
   for i, x in ipairs(split(a[5], ",")) do tOf[i] = tonumber(x) end
@@ -263,11 +293,12 @@ H.HEALA = function(a)
   if bPath then n = fixPaths(k, job, r, tH, tG, tChunk, tOf) end
   if n == 0 then n = fixGround(k, job, r, tH, tG) end
   if n > 0 then job.bGave = true end
-  if n == 0 and nNew == 0 then over(k, job, nBad <= nFew, "nothing to give: " .. s) return "OK|HEALA" end
+  if n == 0 and nNew == 0 then over(k, job, rest(), "nothing to give: " .. s) return "OK|HEALA" end
   if sNext ~= "" then job.sPts = sNext end
   job.tNext = now() + 5
   return "OK|HEALA"
 end
+M.LakesSame = function(k) local x = M.tLakeTry[k] M.tLakeTry[k] = nil if x and x.bGave then M.Settle() end end
 -- the lakes of guest k are not the host's (sTheirs: its own list, from its answer to LPRINT), or a guest saw it
 M.Lakes = function(k, sTheirs)
   if MPZ.sCoopPeer then
@@ -280,16 +311,18 @@ M.Lakes = function(k, sTheirs)
   local function list(s) local t = {} for x in tostring(s or ""):gmatch("[^;]+") do local p = xyz(x) if p then p.l, p.s = tonumber(x:match(",([^,]+)$")), x:match("^[^,]+,[^,]+,[^,]+") t[#t + 1] = p end end return t end
   local mine, theirs = list(HD.lakes()), list(sTheirs)
   local function near(p, t, n) for _, q in ipairs(t) do if math.abs(p.x - q.x) < n and math.abs(p.y - q.y) < n and math.abs(p.z - q.z) < n then return q end end end
-  local tMissing, tExtra, nLevel = {}, {}, 0
-  for _, p in ipairs(mine) do local q = near(p, theirs, 1) if not q then tMissing[#tMissing + 1] = p elseif math.abs((p.l or 0) - (q.l or 0)) > 0.25 then nLevel = nLevel + 1 end end
+  local tMissing, tExtra, tLevel, nLevel = {}, {}, {}, 0
+  for _, p in ipairs(mine) do local q = near(p, theirs, 1) if not q then tMissing[#tMissing + 1] = p elseif math.abs((p.l or 0) - (q.l or 0)) > 0.25 then nLevel = nLevel + 1 tLevel[nLevel] = { p = p, q = q } end end
   for _, p in ipairs(theirs) do if not near(p, mine, 1) then tExtra[#tExtra + 1] = p end end
-  if #tMissing + #tExtra + nLevel == 0 then M.tLakeTry[k] = nil return end   -- (the last figure of a place)
+  if #tMissing + #tExtra + nLevel == 0 then M.LakesSame(k) return end   -- (the last figure of a place)
   -- (Three tries for the same difference, one at a time, then silence. Every answer used to count as a try and to call for the next one: 61 in a
   -- few minutes on 27/12/2026, and each put the tools of both players aside.)
   local tK = {} for _, p in ipairs(tMissing) do tK[#tK + 1] = "-" .. p.s end for _, p in ipairs(tExtra) do tK[#tK + 1] = "+" .. p.s end
-  local sKey = table.concat(tK, ";") .. "|" .. nLevel
+  for _, l in ipairs(tLevel) do tK[#tK + 1] = "=" .. l.p.s end
+  local sKey = table.concat(tK, ";")
   local x = M.tLakeTry[k]
-  if not x or now() - x.t > 600 or x.sKey ~= sKey and x.nAll < 12 then x = { n = 0, t = now(), nAll = x and now() - x.t <= 600 and x.nAll or 0, tAgain = x and x.tAgain, bGround = x and x.bGround } M.tLakeTry[k] = x end
+  if x and x.sTold == sKey then return end   -- (the zoo was sent for this very difference: once more would not help)
+  if not x or now() - x.t > 600 or x.sKey ~= sKey and x.nAll < 12 then x = { n = 0, t = now(), nAll = x and now() - x.t <= 600 and x.nAll or 0, tAgain = x and x.tAgain, bGround = x and x.bGround, bGave = x and x.bGave, sTold = x and x.sTold } M.tLakeTry[k] = x end
   x.sKey = sKey
   if x.tAgain or x.n > 3 or x.bGround == true and M.tJobs[k] then return end
   x.nAll = x.nAll + 1
@@ -298,6 +331,11 @@ M.Lakes = function(k, sTheirs)
   local n = 0
   if x.n <= 3 then
     if #tExtra > 0 then local t = {} for i, p in ipairs(tExtra) do t[i] = p.s end give(k, "LAKE|del|" .. table.concat(t, ";") .. "|") n = n + 1 end
+    -- another level: emptied and filled again as the host's is, when the host can say how
+    for _, l in ipairs(x.n <= 2 and tLevel or {}) do
+      local okP, sP = pcall(HD.lakeAsMsg, l.p.s)
+      if okP and sP then give(k, "LAKE|del|" .. l.q.s .. "|") give(k, sP) n = n + 1 end
+    end
     for _, p in ipairs(tMissing) do
       local best, nBest = nil, 15
       -- (as it is here; the water of a tank comes with its building, no message ever told it)
@@ -314,28 +352,30 @@ M.Lakes = function(k, sTheirs)
   -- A guest's game that refuses a lake twice has another ground there (189,7,-280 and 168,7,-313, 27/12/2026: refused until the next load). The ground
   -- is put right first; then the lake is given again (over, above).
   if x.n == 2 and #tMissing > 0 and not x.bGround and M.Start(k, tMissing) then x.bGround = true end
-  if n > 0 then x.tAgain = now() + 6
-  elseif x.n <= 4 then x.n = 9 HD.uncovered("the lakes of a guest could not be put right") end
+  if n > 0 then x.tAgain, x.bGave = now() + 6, true
+  elseif x.n <= 4 then x.n, x.sTold = 9, sKey if x.bGave then M.Settle() end HD.uncovered("the lakes of a guest could not be put right", k) end
 end
 -- ------------------------------------------------------------ the places built on (host), and what the paths and the ground look like there
 local tSpots, nAskNo, tAsked, tOther = {}, 0, nil, {}
-local tSpotOf = { PATH = true, TERRAIN = true, STAMP = true, DELVOL = true, DELCHUNK = true, OUTLINE = true, BARRIER = true, CHUNKS = true, BLUEPRINT = true, HANDLES = true, HPRINT = true }
+-- a repair under way is told when something is built where it looks (12 m), or undone
+local function jobsTouched(t) for _, job in pairs(M.tJobs) do if job.bAsked then
+  if not t then job.bTouched = true end
+  for sP in (t and job.sPts or ""):gmatch("[^;]+") do local q = xyz(sP) for _, p in ipairs(t) do if q and math.abs(p.x - q.x) < 12 and math.abs(p.z - q.z) < 12 then job.bTouched = true end end end
+end end end
 if not MPZ.sCoopPeer then
   HD.touched = function(s, sRes)   -- (sRes: what a guest was answered; nil: this player did it)
     local c = s:match("^%u+")
     if not c then return end
     if sRes == nil or tostring(sRes):sub(1, 3) == "OK|" then pcall(M.Note, s) end
-    if c == "UNDO" or c == "REDO" then for i = math.max(1, #tSpots - 11), #tSpots do tSpots[i].b = true end return end
-    if not tSpotOf[c] then return end
-    local n = 0
-    for x, y, z in s:gmatch("(%-?%d+%.?%d*),(%-?%d+%.?%d*),(%-?%d+%.?%d*)") do
-      x, y, z = tonumber(x), tonumber(y), tonumber(z)
-      if math.abs(x) + math.abs(z) > 3 and math.abs(x) < 5000 and math.abs(z) < 5000 and math.abs(y) < 2000 then
-        local b = false
-        for _, p in ipairs(tSpots) do if math.abs(p.x - x) < 3 and math.abs(p.z - z) < 3 then p.b, b = true, true break end end
-        if not b then tSpots[#tSpots + 1] = { x = x, y = y, z = z, b = true } n = n + 1 if #tSpots > 60 then table.remove(tSpots, 1) end end
-        if n >= 6 then break end
-      end
+    if c == "UNDO" or c == "REDO" then for i = math.max(1, #tSpots - 11), #tSpots do tSpots[i].b = true end jobsTouched() return end
+    if not HD.tSpotKind[c] then return end
+    local n, t = 0, HD.spotsOf(s)
+    if c ~= "HPRINT" then jobsTouched(t) end
+    for _, q in ipairs(t) do
+      local b = false
+      for _, p in ipairs(tSpots) do if math.abs(p.x - q.x) < 3 and math.abs(p.z - q.z) < 3 then p.b, b = true, true break end end
+      if not b then tSpots[#tSpots + 1] = { x = q.x, y = q.y, z = q.z, b = true } n = n + 1 if #tSpots > 60 then table.remove(tSpots, 1) end end
+      if n >= 6 then break end
     end
   end
   HD.sameBack = function(k, a)
@@ -346,7 +386,8 @@ if not MPZ.sCoopPeer then
     L("guest " .. k .. ": paths or ground not the same (" .. tostring(a[5]) .. "), " .. tOther[k] .. " time(s)")
     if tOther[k] >= 2 then
       tOther[k] = nil
-      M.Start(k, tAsked.t)
+      if M.tJobs[k] then for _, p in ipairs(tAsked.t) do p.b = true end   -- (another place is being put right: these after it)
+      else M.Start(k, tAsked.t) end
     else for _, p in ipairs(tAsked.t) do p.b = true end end
   end
 end
@@ -380,14 +421,15 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
     if t >= tNext and not MPZ.sCoopPeer then
       tNext = t + 1
       local bBusy = MPZ.bFrozen or MPZ.Coop.bBusy or api.undo.IsBusy() or api.undo.IsPreviewingChangeList()
+      local K = MPZ.Link
+      if K and K.Loading then for k in pairs(M.tGaveUp) do if K.Loading(k) then M.tGaveUp[k] = nil end end end
       for k, job in pairs(M.tJobs) do
-        local K = MPZ.Link
         if K and K.tPeers and (not K.tPeers[k] or K.Loading and K.Loading(k)) then M.tJobs[k] = nil   -- (it gets the whole zoo, or is gone)
         elseif job.bAsked and t - job.bAsked > 60 then
           job.bAsked, job.nLate = nil, (job.nLate or 0) + 1
           if job.nLate >= 5 then M.tJobs[k] = nil L("guest " .. k .. " does not answer: another time") end
         elseif not job.bAsked and t >= job.tNext and not bBusy then
-          job.bAsked = t
+          job.bAsked, job.bTouched = t, nil
           HD.tell(k, "HEAL|" .. job.no .. "|" .. job.sPts)
         end
       end
@@ -399,7 +441,7 @@ end)
 M.Uninstall = function()
   MPZ.nHealGen = MPZ.nHealGen + 1
   HD.touched, HD.sameBack = nil, nil
-  H.HEAL, H.HEALA, H.HEALQ = nil, nil, nil
+  H.HEAL, H.HEALA, H.HEALQ, H.HEALEND = nil, nil, nil, nil
   MPZ.Heal = nil
 end
 return "heal ready"

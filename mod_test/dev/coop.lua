@@ -1546,7 +1546,7 @@ end
 -- the places changed under the name of a change of this player, for an answer that brings only that name: "x,y,z x,y,z", or nil
 HD.tTold = {}
 HD.toldNow = function(sKey, s)
-  if not sKey or not HD.tSpotKind[s:match("^%u+")] then return end
+  if not sKey or not HD.tSpotKind or not HD.tSpotKind[s:match("^%u+")] then return end
   local ok, tP = pcall(HD.spotsOf, s)
   if not ok or #tP == 0 then return end
   for i, p in ipairs(tP) do tP[i] = string.format("%.3f,%.3f,%.3f", p.x, p.y, p.z) end
@@ -5921,7 +5921,7 @@ HD.answer = function(a, res)
   res = tostring(res)
   if a and a.sKey and a[1] == "BARRIER" and (res:sub(1, 6) == "ERROR|" or res:find("|odd", 1, true)) then return res .. "\31" .. a.sKey end   -- (HD.fenceSaid)
   -- (where to look: HD.toldAt)
-  if a and a.sKey and HD.tSpotKind[a[1]] and a[1] ~= "HPRINT" and (res:sub(1, 6) == "ERROR|" or res:sub(1, 8) == "REFUSED|" and not HD.tTakeable[a[1]]) and not res:find("\31", 1, true) and not res:find("|synchronising", 1, true) then
+  if a and a.sKey and HD.tSpotKind and HD.tSpotKind[a[1]] and a[1] ~= "HPRINT" and (res:sub(1, 6) == "ERROR|" or res:sub(1, 8) == "REFUSED|" and not HD.tTakeable[a[1]]) and not res:find("\31", 1, true) and not res:find("|synchronising", 1, true) then
     return res .. "\31" .. a.sKey
   end
   if not a or res:sub(1, 8) ~= "REFUSED|" or res:find("|synchronising", 1, true) then return res end
@@ -6183,7 +6183,7 @@ HD.atTools(function()
         end
         if s and k ~= 0 and bLink and MPZ.Link.sRole == "host" and not (MPZ.Link.tPeers[k] and MPZ.Link.tPeers[k].bHello) then s = nil end   -- no valid HELLO (version, password) yet
         if s then
-          if s:sub(1, 5) ~= "ANIM|" and s ~= "OK|ANIM" and s:sub(1, 5) ~= "NARR|" and s ~= "OK|NARR" and s:sub(1, 4) ~= "SIM|" and s ~= "OK|SIM" and s:sub(1, 4) ~= "SKY|" and s ~= "OK|SKY" and s:sub(1, 7) ~= "RATING|" and s ~= "OK|RATING" and s:sub(1, 6) ~= "DRIFT|" and s ~= "OK|DRIFT" and s:sub(1, 6) ~= "LOANS|" and s ~= "OK|LOANS" and s:sub(1, 5) ~= "PINS|" and s ~= "OK|PINS" and s:sub(1, 6) ~= "NAMES|" and s ~= "OK|NAMES" and s:sub(1, 7) ~= "HEALTH|" and s ~= "OK|HEALTH" and s:sub(1, 7) ~= "FENCES|" and s ~= "OK|FENCES" and s:sub(1, 4) ~= "IDS|" and s ~= "OK|IDS" and s:sub(1, 7) ~= "DRIFTA|" and s:sub(1, 5) ~= "GUEST" and s ~= "OK|GUESTS" then L("recv " .. (s:sub(1, 7) == "BPFILE|" and s:sub(1, 60) or s) .. (k ~= 1 and (" (from " .. k .. ")") or "")) end -- the animal stream would flood the log
+          if s:sub(1, 5) ~= "ANIM|" and s ~= "OK|ANIM" and s:sub(1, 5) ~= "NARR|" and s ~= "OK|NARR" and s:sub(1, 4) ~= "SIM|" and s ~= "OK|SIM" and s:sub(1, 4) ~= "SKY|" and s ~= "OK|SKY" and s:sub(1, 7) ~= "RATING|" and s ~= "OK|RATING" and s:sub(1, 6) ~= "DRIFT|" and s ~= "OK|DRIFT" and s:sub(1, 6) ~= "LOANS|" and s ~= "OK|LOANS" and s:sub(1, 5) ~= "PINS|" and s ~= "OK|PINS" and s:sub(1, 6) ~= "NAMES|" and s ~= "OK|NAMES" and s:sub(1, 7) ~= "HEALTH|" and s ~= "OK|HEALTH" and s:sub(1, 7) ~= "FENCES|" and s ~= "OK|FENCES" and s:sub(1, 4) ~= "IDS|" and s ~= "OK|IDS" and s:sub(1, 7) ~= "DRIFTA|" and s:sub(1, 5) ~= "GUEST" and s ~= "OK|GUESTS" and s:sub(1, 5) ~= "FSUM|" and s ~= "OK|FSUM" then L("recv " .. (s:sub(1, 7) == "BPFILE|" and s:sub(1, 60) or (s:find("^FSUM%u|") or s:find("^HEALA?|") or s:find("^SAMEQ|")) and s:sub(1, 160) or s) .. (k ~= 1 and (" (from " .. k .. ")") or "")) end -- the animal stream would flood the log
           local a = {}
           a.sKey = s:match("\31([^\31]*)$")
           if a.sKey then
@@ -6230,6 +6230,7 @@ HD.atTools(function()
             if (a[1] == "ERROR" or a[1] == "REFUSED") and (a[2] == "TRAINS" or a[2] == "TRACK" or a[2] == "RIDE" or a[2] == "RIDEDEL" or a[2] == "RIDEMOVE" or a[2] == "GATE" or a[2] == "RIDECOL" or a[2] == "RPRINT" or a[2] == "RFIX") and a[3] ~= "the host's first"
               and not ((a[2] == "TRACK" or a[2] == "RPRINT") and HD.rideFix(k, a[4])) then uncovered("a ride the other game could not change: " .. s:sub(1, 80), k) end
             if a[1] == "OK" and a[2] == "HPRINT" then tStats.nPathSame = (tStats.nPathSame or 0) + 1 end
+            if a[1] == "OK" and a[2] == "LPRINT" and not MPZ.sCoopPeer and MPZ.Heal and MPZ.Heal.LakesSame then pcall(MPZ.Heal.LakesSame, k) end
             if a[1] == "OK" and a[2] == "LPRINT" then tStats.nLakeSame = (tStats.nLakeSame or 0) + 1 end
             if a[1] == "REFUSED" and a[2] == "PARTS" and tostring(a[3]):sub(1, 6) == "a ride" then uncovered("a selection with a ride the other game could not move", k) end
             if (a[1] == "ERROR" or a[1] == "REFUSED") and a[2] == "PIPE" and a[3] ~= "synchronising" and not (MPZ.PlumbSync and MPZ.PlumbSync.Repair and MPZ.PlumbSync.Repair(k, s)) then uncovered("a water pipe the other game could not join: " .. s:sub(1, 80), k) end

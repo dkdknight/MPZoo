@@ -340,7 +340,7 @@ def child(cmd, log, minutes):
 def verdict(log, end):
     """a test passes when its last count is complete and nothing failed, however it ended its process"""
     text = open(log, encoding='utf8', errors='replace').read()
-    m = re.findall(r'(\d+) / (\d+) reussis', text)
+    m = re.findall(r'^\s*(\d+) / (\d+)(?: reussis.*)?\s*$', text, re.M)
     fails = [l.strip()[:200] for l in text.splitlines() if l.lstrip().startswith('FAIL')]
     if end == 'timeout': return False, 'took too long', fails
     if 'BUILD OK' in text and end == 'done': return True, 'archive built', []
