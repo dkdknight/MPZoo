@@ -84,6 +84,8 @@ local okK, rK = pcall(dofile, base .. "skysync.lua")
 MPZ.log("SESSION skysync module -> " .. tostring(okK) .. " " .. tostring(rK))
 local okP, rP = pcall(dofile, base .. "plumbsync.lua")
 MPZ.log("SESSION plumbsync module -> " .. tostring(okP) .. " " .. tostring(rP))
+local okFs, rFs = pcall(dofile, base .. "fencesame.lua")
+MPZ.log("SESSION fencesame module -> " .. tostring(okFs) .. " " .. tostring(rFs))
 local okU, rU = pcall(dofile, base .. "guestsync.lua")   -- after setsync, whose places it uses
 MPZ.log("SESSION guestsync module -> " .. tostring(okU) .. " " .. tostring(rU))
 local okD, rD = pcall(dofile, base .. "driftsync.lua")
@@ -99,6 +101,7 @@ MPZ.SessionStop = function()
   stop("staffsync", MPZ.StaffSync, "Uninstall") stop("simsync", MPZ.SimSync, "Stop")
   if MPZ.Anim then MPZ.Anim.bSend = false MPZ.Anim.nGen = (MPZ.Anim.nGen or 0) + 1 end
   if MPZ.Speed then MPZ.Speed.nGen = (MPZ.Speed.nGen or 0) + 1 MPZ.Speed.hud = nil end
+  stop("fencesame", MPZ.FenceSame, "Uninstall")
   stop("coop", MPZ.Coop, "Uninstall")
   MPZ.SessionStop = nil
   MPZ.log("SESSION stopped")

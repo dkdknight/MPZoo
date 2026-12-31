@@ -16,6 +16,9 @@
   begun meanwhile. (GMoon777)
 - **Fixed: another player demolished the object you were holding, and your game took nothing more of what the others built until you put the tool down.** Its preview was to be given back
   after the demolition, with a part in it that was gone. The tool is put down now. An action that arrives while you demolish the same object is looked at once more, too. (GMoon777)
+- **Fences that differ in one player's zoo are put right in the background**: a panel or a post that is missing, too many, of another kind or
+  height, or that stands elsewhere. The players compare their fences every half minute, and the host tells how they look at the places that
+  differ. The zoo is only asked for when that did not help.
 - **Two players who change the same fence at the same moment end up with the same fence.** Each game made its own change first and the other one after it: the fences were
   different from then on, or the whole zoo was sent. The host now tells how these places look in its zoo, and the others make them so, without a load. (GMoon777)
   - What somebody else has changed meanwhile is no error any more: what is gone is gone, a post that is missing is made again with its panel, one that somebody has built on stays.

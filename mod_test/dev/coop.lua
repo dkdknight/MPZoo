@@ -5051,6 +5051,7 @@ HD.fenceEnd = function()
   HD.bFenceOdd = nil
   if type(undo.ClearHistory) == "function" then undo.ClearHistory() end
 end
+MPZ.Coop.FenceAsk = HD.fenceAsk   -- (fencesame.lua)
 -- FENCETRUTH|slot or "all"|places    (never sent: the host asks itself, HD.fenceAsk)
 H.FENCETRUTH = function(a)
   if MPZ.sCoopPeer or nFrom ~= 0 or HD.nTruth <= 0 then return "OK|FENCETRUTH" end

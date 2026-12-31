@@ -623,6 +623,7 @@ local function onFrame(s, k)
     elseif a[2] == "END" and M.sState == "handoff" and M.sRole == "host" then M.HandoffLoad(a) end
   elseif c == "REPORT" then
     if MPZ.Report and MPZ.Report.OnFrame then local ok, err = pcall(MPZ.Report.OnFrame, a, k) if not ok then L("report frame error " .. tostring(err)) end end
+  elseif (M.bHubHold or M.bHold) and c:sub(1, 4) == "FSUM" then return   -- (fences compared meanwhile: out of date)
   elseif c == "HANDOFF" then L("recv " .. s .. " from " .. k) M.OnHandoff(a, k)
   elseif M.bHubHold and (c == "OK" or c == "REFUSED" or c == "ERROR") then M.tBuf[#M.tBuf + 1] = { s = s, k = k }   -- answers to this game's actions: kept too
   elseif M.bHubHold and (c == "PIPEL" or c == "PIPEQ" or c == "PIPEA") then M.tBuf[#M.tBuf + 1] = { s = s, k = k }   -- the water networks: compared once this player is back, in order
