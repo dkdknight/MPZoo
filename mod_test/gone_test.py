@@ -59,6 +59,22 @@ check('an animal just stored, still in the list of this game alone: not taken aw
 check('... still in the list of the host alone: not made a second time', storing('g1,g2', [1], 'g2', 3) == ([], [], 0, 0), storing('g1,g2', [1], 'g2', 3))
 check('... another one that is gone meanwhile goes here, one that is missing is made', storing('g1,g4', [1, 2, 3], 'g2', 3)[:2] == ([3], ['g4']), storing('g1,g4', [1, 2, 3], 'g2', 3))
 check('... a minute later: looked at as any other', storing('g1', [1, 2], 'g2', 61)[0] == [2] and storing('g1,g2', [1], 'g2', 61)[1] == ['g2'])
+# this game says no to the storage at first (the real function, driven frame by frame)
+def later(yes_at, gone_at=None, told_at=None):
+    S = lupa.LuaRuntime(unpack_returned_tuples=True); a = read('animalsync.lua')
+    S.execute('''NOW, TRIES, CO, HERE1 = 100, 0, nil, true L = function() end guidOf = function(id) return "g" .. id end tApi = { animals = {} } bApply = false
+    api = { time = { GetTotalTimeUnscaled = function() return NOW end }, task = { Spawn = function(f) CO = coroutine.create(f) return CO end, YieldFrame = function() return coroutine.yield() end } }
+    W = { animalsDataHelpers = { GetAllAnimalEntities = function() return HERE1 and { 1 } or {} end } } MPZ = { nSess = 1 } M = {}''')
+    S.execute(cut(a, 'M.tStored = {}', '\nM.NotLater = function') + a.split('\nM.NotLater = function')[1].split('\n')[0])
+    S.globals().YES = yes_at; S.execute('M.StoreLater("g1", function() TRIES = TRIES + 1 return NOW >= YES end)')
+    for t in range(100, 480):
+        S.execute('NOW = %d' % t)
+        if gone_at == t: S.execute('HERE1 = false')
+        if told_at == t: S.execute('M.NotLater({ g1 = true })')
+        S.execute('if coroutine.status(CO) ~= "dead" then assert(coroutine.resume(CO)) end')
+    return S.eval('TRIES'), S.eval('coroutine.status(CO)'), S.eval('next(M.tLater) == nil'), S.eval('bApply'), S.eval('M.JustStored("g1")')
+check('an animal this game cannot store yet: asked again until it can', later(130)[:4] == (6, 'dead', True, False), later(130))
+check('... no longer than five minutes, not once it is gone, nor once the host has it back in its zoo', 55 <= later(9999)[0] <= 60 and later(9999)[1] == 'dead' and later(9999, gone_at=120)[:3] == (3, 'dead', True) and later(9999, told_at=130)[:3] == (5, 'dead', True), (later(9999), later(9999, gone_at=120), later(9999, told_at=130)))
 check('... both ways of storing one are noted, the player\'s own and another\'s', read('animalsync.lua').count('"AttemptToSendToTradeCentre" then storing(') == 2)
 # the host's list of animals is waited for behind a long queue: no zoo asked for meanwhile
 Q = lupa.LuaRuntime(unpack_returned_tuples=True)

@@ -218,6 +218,7 @@ MPZ.Coop.H.DRIFTA = function(a)
   local mine, tExtra, nMissing = guids(), {}, 0
   -- (on its way to storage, in one list and not yet out of the other: looked at again at the next comparison)
   local fStored = MPZ.AnimalSync and MPZ.AnimalSync.JustStored
+  if MPZ.AnimalSync and MPZ.AnimalSync.NotLater then MPZ.AnimalSync.NotLater(tHost) end
   if fStored then
     local nOn = 0
     for g in pairs(tHost) do if not mine[g] and fStored(g) then tHost[g] = nil nOn = nOn + 1 end end

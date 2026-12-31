@@ -52,6 +52,36 @@ local tCalls = {
 M.tStored = {}
 local function storing(g) M.tStored[tostring(g)] = api.time.GetTotalTimeUnscaled() end
 M.JustStored = function(g) local t = M.tStored[g] return t ~= nil and api.time.GetTotalTimeUnscaled() - t < 60 end
+-- One that has just come is not out of its crate in both games at the same moment: this game says no when it is asked to store it, and its copy was
+-- then taken away with nothing in storage (seen on 31/12/2026). It is asked again for five minutes, unless something else is done with the animal.
+M.tLater = {}
+M.StoreLater = function(g, fTry)
+  local nSess, me = MPZ.nSess, { t = api.time.GetTotalTimeUnscaled() }
+  M.tLater[g] = me
+  L("animal " .. g:sub(1, 8) .. " cannot go to storage here yet, asked again")
+  MPZ.tTasks = MPZ.tTasks or {}
+  MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
+    local nNext = me.t + 5
+    while true do
+      if api.task.YieldFrame() or MPZ.nSess ~= nSess or M.bStopped or M.tLater[g] ~= me then return end
+      local t = api.time.GetTotalTimeUnscaled()
+      if t - me.t > 300 then L("animal " .. g:sub(1, 8) .. " still cannot go to storage here") M.tLater[g] = nil return end
+      if t >= nNext then
+        nNext = t + 5
+        local x = nil
+        for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do if tostring(guidOf(id)) == g then x = id break end end
+        if not x then M.tLater[g] = nil return end
+        storing(g)
+        bApply = true
+        local ok, r = pcall(fTry, tApi.animals, x)
+        bApply = false
+        if not ok or r then L("animal " .. g:sub(1, 8) .. " goes to storage here -> " .. tostring(ok) .. " " .. tostring(r)) M.tLater[g] = nil return end
+      end
+    end
+  end)
+end
+-- (the host has it in its zoo: taken out again)
+M.NotLater = function(tHost) for g, me in pairs(M.tLater) do if tHost[g] and api.time.GetTotalTimeUnscaled() - me.t > 20 then M.tLater[g] = nil M.tStored[g] = nil end end end
 local tWatch = { animals = { "RemoveAnimal" }, exhibits = {} }
 local function wrap(sApi, sFn, fnAfter, bBefore)
   local o = tApi[sApi]
@@ -211,12 +241,13 @@ MPZ.Coop.H.ANIMAL = function(a)
     local okC, bMine = pcall(A.ClaimBoxing, A, x)
     if (sFn == "BoxAnimal" or sFn == "UnboxAnimal") and not (okC and bMine) then return "REFUSED|ANIMAL|" .. sFn .. "|taken by another player" end
   end
-  if sApi == "animals" and sFn == "AttemptToSendToTradeCentre" then storing(sGuid) end
+  if sApi == "animals" then M.tLater[sGuid] = nil if sFn == "AttemptToSendToTradeCentre" then storing(sGuid) end end
   bApply = true
   local ok, r = pcall(prev, tApi[sApi], x, table.unpack(t, 1, n))
   bApply = false
   if bMixed and ok and r then pcall(W.exhibits.TryDestroyExhibitAnimalEntity, W.exhibits, sGuid) end   -- (as the game does, once it is on its way)
   if not ok then return "ERROR|ANIMAL|" .. sFn .. "|" .. tostring(r) end
+  if r == false and sApi == "animals" and sFn == "AttemptToSendToTradeCentre" and MPZ.sCoopPeer then M.StoreLater(sGuid, prev) end   -- (a guest: the host's game decides)
   return "OK|ANIMAL|" .. sFn .. "|" .. sGuid .. "|" .. tostring(r)
 end
 -- for the tests: the GUIDs of the animals in the habitats, sorted

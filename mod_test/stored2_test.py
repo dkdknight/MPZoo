@@ -59,7 +59,7 @@ check('les deux jeux tiennent', alive(1) and alive(2)); same_parts('memes pieces
 # two at once: the keepers fetch them one after the other
 n0 = both(ALL); nS = inside(); r = [store(1)]; time.sleep(5); r.append(store(1)); say('stored:', r)
 t = time.time()
-while time.time() - t < 240 and inside() != [n + 2 for n in nS]: time.sleep(4)
+while time.time() - t < 330 and inside() != [n + 2 for n in nS]: time.sleep(4)
 check('deux animaux ranges sont dans la reserve des deux jeux', inside() == [n + 2 for n in nS], (n0, both(ALL)))
 tE = [entity(2, x.split()[0]) for x in r]; say('entities:', tE)
 s0 = (syncs(1), syncs(2)); lua(2, STORAGE, 4); dt, q = wait(2, W, 'startscreenglobe', 60); check('l\'invite est au hub, encore', dt is not None, q); time.sleep(8)
