@@ -24,4 +24,14 @@ for seed in range(first, first + seeds):
         r = R.run(seed, scene(who)); nm = 'seed %d, %s in the hub: ' % (seed, 'a guest' if who else 'the host')
         check(nm + 'the same %d objects in all three zoos after %d changes' % (r['parts'], r['acts']), not any(r['diff']), r['diff'])
         check('... and the session goes on', r['state'] == ['idletrue'] * 3, (r['loads'], r['state']))
+# the same with undos: a part whose placement is undone gives its number to the next one too
+def undone(who):
+    f = scene(who, 3)
+    def g(G, frames):
+        for x in G.values(): x.execute('UNDOS = true')
+        f(G, frames)
+    return g
+for seed in range(first, first + min(seeds, 3)):
+    for who in (1, 0):
+        r = R.run(seed, undone(who)); check('seed %d, %s in the hub, with undos: the same %d objects in all three zoos' % (seed, 'a guest' if who else 'the host', r['parts']), not any(r['diff']) and r['state'] == ['idletrue'] * 3, (r['diff'], r['state']))
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

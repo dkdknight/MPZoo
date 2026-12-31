@@ -1386,7 +1386,8 @@ end
 --   another part's now, and has not (OK|NUM, and OK|NUMA back, in the order of everything else), bUntold: it is another part's, and that peer is not told yet
 -- HD.stale: what that peer says of this number is about the old part.   tOldNo: what still waits for that peer about an old part names it by a number no part has.
 HD.tGone, HD.tGoing, HD.tDelOut, HD.tNumAsk, HD.tOldNo, HD.tOldAns, HD.nOldNo = {}, {}, {}, {}, {}, {}, 1000000000
-HD.stale = function(k, id) local e = HD.tGoing[k] and HD.tGoing[k][tonumber(id) or 0] return e ~= nil and (e.n > 0 or e.d > 0 and e.bUntold == true) end
+HD.tEver = {}   -- per player: the numbers that parts made in this session have had (true, or "waits": that player is not told yet)
+HD.stale = function(k, id) local e = HD.tGoing[k] and HD.tGoing[k][tonumber(id) or 0] return e ~= nil and (e.n > 0 or (e.d > 0 or e.bUndone == true) and e.bUntold == true) end
 HD.isGone = function(k, id) local x = HD.tGone[k] and HD.tGone[k][id] return x and (x.b or id > 1000000000 or PL:GetPartResourceName(id) == nil) and x or nil end   -- (there again: undone)
 HD.goneThere = function(k, id, sKey)   -- player k demolished this part
   local t, u = HD.tGone[k] or {}, HD.tGoing[k] or {}
@@ -1404,10 +1405,22 @@ HD.numRead = function(k, id) local e = HD.tGoing[k] and HD.tGoing[k][id] if e an
 HD.nowNew = function(k, id, bWait)   -- a part made a moment ago has this number now (bWait: that player is told later)
   if HD.tGone[k] then HD.tGone[k][id] = nil end
   local e = HD.tGoing[k] and HD.tGoing[k][id]
+  -- (a number that a part made in this session had already, and nobody demolished it: its placement was undone. What that player says of
+  -- this number meanwhile is about that older part all the same)
+  local u = HD.tEver[k] or {}
+  HD.tEver[k] = u
+  if not e and u[id] == true then
+    HD.tGoing[k] = HD.tGoing[k] or {}
+    e = { d = 0, n = 0, nAsk = 0 }
+    HD.tGoing[k][id] = e
+  end
+  if e and u[id] == true then e.bUndone = true end
+  u[id] = bWait and (u[id] or "waits") or true
   if not e then return end
   e.bUntold = bWait
-  if not bWait then e.n, e.nAsk = e.n + 1, e.nAsk + 1 HD.tNumAsk[#HD.tNumAsk + 1] = { k = k, id = id } end
+  if not bWait then e.n, e.nAsk, e.bUndone = e.n + 1, e.nAsk + 1, nil HD.tNumAsk[#HD.tNumAsk + 1] = { k = k, id = id } end
 end
+HD.untold = function(k, s) HD.ofPlaces(s, function(id) HD.nowNew(k, id, true) end) end   -- (the first message that has to wait)
 HD.numAsk = function()   -- (just before what tells the number)
   HD.bNumHold = nil
   local t = HD.tNumAsk
@@ -1428,6 +1441,8 @@ HD.delDone = function(k, ids)   -- deletes player k has answered, or need not be
 end
 -- what waits for player k (q) and names the older part of that number names it by a number of its own from now on
 HD.aside = function(k, id)
+  -- (a number that is new to that player: nothing that waits can name an older part of it)
+  if not (HD.tEver[k] and HD.tEver[k][id]) and not (HD.tGoing[k] and HD.tGoing[k][id]) and not (HD.tGone[k] and HD.tGone[k][id]) then return end
   local q, al, n = tQueue[k], HD.nOldNo + 1, 0
   local function swap(sA, sB) return function(x) if tonumber(x) == id then n = n + 1 return sA .. al .. sB end end end
   local bNew, nDel = false, 0
@@ -1452,7 +1467,7 @@ HD.newHere = function(k, id) HD.aside(k, id) HD.nowNew(k, id) end   -- a part wi
 HD.theirs = function(k, id, nTheirs)   -- ... by player k, who knows it as nTheirs
   local tP = tPend[k]
   HD.newHere(k, id)
-  HD.bNumHold = true   -- (asked with the answer that tells the number)
+  if k ~= 0 then HD.bNumHold = true end   -- (asked with the answer that tells the number. 0: this player's own undo, ownundo.lua, which nobody answers)
   idsOf(k)[id] = nTheirs
   if tP and tP[id] then tP[id] = -math.abs(tP[id]) end   -- (an answer still on its way about an older part of that number says nothing about it)
 end
@@ -1576,7 +1591,7 @@ local function out(s, nExcept)
       local q = tQueue[k]
       if q then HD.ofPlaces(s, function(id) HD.aside(k, id) HD.nowNew(k, id, true) end) end
       HD.delGoes(k, s)
-      if q or not trySend(k, s) then if not q then q = {} tQueue[k] = q end q[#q + 1] = s end
+      if q or not trySend(k, s) then if not q then q = {} tQueue[k] = q HD.untold(k, s) end q[#q + 1] = s end
     end
   end
 end
@@ -1651,7 +1666,7 @@ HD.tell = function(k, s, bKey)
   local q = tQueue[k]
   if q then HD.ofPlaces(s, function(id) HD.aside(k, id) HD.nowNew(k, id, true) end) end
   HD.delGoes(k, s)
-  if q or not trySend(k, s) then if not q then q = {} tQueue[k] = q end q[#q + 1] = s end
+  if q or not trySend(k, s) then if not q then q = {} tQueue[k] = q HD.untold(k, s) end q[#q + 1] = s end
 end
 -- the answer to a PLACE or PARTS came: the numbers it brought may free what waits
 local function answered(k, ids)
@@ -3280,7 +3295,7 @@ H.DELETE = function(a)
     local sId, sName = s:match("^([^~]+)~?(.*)$")
     local id = tonumber(sId)
     -- (0~@name: a part that was gone already, demolished under that name; its number may be another part's now)
-    if id == 0 and sName:sub(1, 1) == "@" then tBy[sName:sub(2)] = true bGone = true tAll[#tAll + 1] = s goto nextPart end
+    if id == 0 and sName:sub(1, 1) == "@" then if #sName <= 41 and sName:find("^@%x+:%d+$") then tBy[sName:sub(2)] = true end bGone = true tAll[#tAll + 1] = s goto nextPart end
     if id then
       local bStale = HD.stale(nFrom, id)
       HD.goneThere(nFrom, id, a.sKey)
@@ -6280,7 +6295,7 @@ HD.atTools(function()
             elseif a[2] == "NUM" then HD.numGiven(k, tonumber(a[3])) N.send_to(k, "OK|NUMA|" .. tostring(a[3]))
             elseif a[2] == "NUMA" then HD.numRead(k, tonumber(a[3]) or 0) end
             -- an undo the other game could not do (it loaded the zoo again since: its own history is empty): this game's zoo is shared
-            if a[2] == "BLUEPRINT" and a[1] == "REFUSED" then HD.bpNone(k, a.sKey) end
+            if a[2] == "BLUEPRINT" and (a[1] == "REFUSED" or a[1] == "ERROR") then HD.bpNone(k, a.sKey) end
             if a[2] == "BLUEPRINT" and (a[1] == "REFUSED" or a[1] == "ERROR") and a[3] ~= "synchronising" and not HD.takeBack(k, a, s) then uncovered("a blueprint the other game could not place (" .. tostring(a[3]) .. ")", k) end
             if a[2] == "BLUEPRINT" and a[1] == "OK" and a[4] and tBpSent then
               local sent, sLakes, sTheirs = tBpSent, a[4]:match("^(-?%d+);(.*)$")
@@ -6421,7 +6436,8 @@ end
 HD.forgetOf = function(t, k, sMark) for x in pairs(t) do if x:sub(1, #tostring(k) + 1) == k .. sMark then t[x] = nil end end end
 MPZ.Coop.Forget = function(k) HD.tPartsFor[k], HD.tBackOf[k] = nil, nil HD.forgetOf(HD.tBpNo, k, "|") HD.forgetOf(HD.tRefused, k, "/") HD.forgetOf(HD.tFixSent, k, "/")
   if MPZ.Mend and MPZ.Mend.tForce then MPZ.Mend.tForce[k] = nil end if MPZ.PlumbSync and MPZ.PlumbSync.tWait then MPZ.PlumbSync.tWait[k] = nil end
-  HD.tGone[k], HD.tGoing[k], HD.tDelOut[k], HD.tOldNo[k], HD.tOldAns[k] = nil, nil, nil, nil, nil
+  HD.tGone[k], HD.tGoing[k], HD.tDelOut[k], HD.tOldNo[k], HD.tOldAns[k], HD.tEver[k], HD.tSeen[k] = nil, nil, nil, nil, nil, nil, nil
+  for i = #HD.tNumAsk, 1, -1 do if HD.tNumAsk[i].k == k then table.remove(HD.tNumAsk, i) end end
   HD.tPlus[k] = nil tMapped[k] = nil tQueue[k] = nil tPend[k] = nil tPeerIdOf[k] = nil tBpMineOf[k] = nil tBpTheirsOf[k] = nil end
 MPZ.Coop.Uninstall = function()
   if HD.tHeld then pcall(HD.held) end

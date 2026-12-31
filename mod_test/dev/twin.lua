@@ -470,8 +470,11 @@ local function giveEnd(bDone, sWhy)
   if T.tGive and not bDone then T.sGaveUp, T.tGaveUp = T.tGive.id, T.tGive end
   local G = T.tGive or {}
   T.tGive = nil
-  local okS, errS = pcall(second, G)
-  if not okS then L("error " .. tostring(errS)) end
+  -- (only when the host has said so for good: given up, the animal this player took out would have gone here with nothing in its place)
+  if bDone then
+    local okS, errS = pcall(second, G)
+    if not okS then L("error " .. tostring(errS)) end
+  end
   L(bDone and "the host has all the new animals, nobody loaded the zoo" or "the host did not take the new animals (" .. tostring(sWhy) .. "): this zoo is handed over")
   local f = MPZ.Link and MPZ.Link[bDone and "GiveDone" or "GiveFailed"]
   if f then f(G.c, G.cc) end
@@ -528,6 +531,20 @@ local function commit(B)
   if MPZ.Link then
     MPZ.Link.tOut = MPZ.Link.tOut or {}
     for g, sHere in pairs(B.tOwn) do if g ~= sHere then MPZ.Link.tOut[g] = sHere end end
+    -- Its original is still in the storage of the host: sold there, or taken out once this session is forgotten, it would be there twice.
+    -- Not yet tried in the real game, which may not take away an animal in storage that way: MPZ.bTakeStored = true switches it on.
+    if MPZ.bTakeStored then
+      for _, e in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do
+        local g = MPZ.GuidOf(e)
+        if g and B.tOwn[g] and B.tOwn[g] ~= g then
+          local ok, n = pcall(A.GetCurrentLocationType, A, e)
+          if ok and n ~= nil and n == A.CurrentLocationType_TradeCentre then
+            local okR, err = fTake(e)
+            L("animal " .. g:sub(1, 8) .. ": the one in storage goes, " .. B.tOwn[g]:sub(1, 8) .. " stands for it -> " .. tostring(okR) .. " " .. tostring(err or ""))
+          end
+        end
+      end
+    end
   end
   if B.c ~= 0 then pcall(function() W.money:SetCash(W.money:GetCash() + B.c) end) end   -- (below 0: spent; above: it sold animals there)
   if B.cc ~= 0 then pcall(function() W.money:SetConservationCredits(W.money:GetConservationCredits() + B.cc) end) end

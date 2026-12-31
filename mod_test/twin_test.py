@@ -286,6 +286,12 @@ N = 3; check('sorti chez l\'hote un instant avant, avec un animal achete : l\'ac
 S[0].execute('for e, a in pairs(AN) do if a.sName == "new-1" then a.bStore, a.h = true, nil end end'); S[1].execute('for e, a in pairs(AN) do if a.sName == "new-1" then AN[e] = nil end end'); S[2].execute('for e, a in pairs(AN) do if a.sName == "new-1" then AN[e] = nil end end')
 take(1, 'new-1', 1); same(); z = zoos(); check('remis en reserve chez l\'hote, puis sorti par un invite : il est la, une fois', one(z, 'new-1', 1), z)
 S[0].execute('LIB.blind = true'); put(1, 'sh-3', 0); S[1].execute('MPZ.Twin.Give({ "sh-3" }, 0, 0)'); go(200); S[0].execute('LIB.blind = nil'); k = S[0].eval('MPZ.Link.tOut["sh-3"] == nil'); check('... un echange qui echoue ne laisse rien derriere lui', k and 'sh-3' not in S[0].eval(WHERE) and S[1].eval('BACK') == 1, (k, S[1].eval('BACK')))
+# an exchange given up after the host said "it is out already": the one this player took out stays, its zoo goes to the others
+n0 = S[1].eval('(function() local n = 0 for _, a in pairs(AN) do if not a.bStore then n = n + 1 end end return n end)()')
+put(1, 'sh-1', 0); S[1].execute('MPZ.Twin.Give({ "sh-1" }, 0, 0)')
+S[1].execute('for _, m in ipairs(MPZ.Twin.tGive.r) do m.sOut, m.sHab = "sh-1", "x" end MPZ.Twin.tGive.sPhase = "make" MPZ.Coop.H.NEWX({ "NEWX", MPZ.Twin.tGive.id })')
+n1 = S[1].eval('(function() local n = 0 for _, a in pairs(AN) do if not a.bStore then n = n + 1 end end return n end)()')
+check('echange abandonne apres coup : l\'animal sorti ici n\'est pas enleve', n1 == n0 + 1, (n0, n1))
 check('... sans jamais rien demander d\'inconnu au jeu', not any(L.eval('STOPPED') for L in S))
 G.execute('MPZ.Twin.Uninstall()'); check('la session finie, plus aucun de ces messages n\'est ecoute', G.eval('MPZ.Coop.H.TWINA') is None)
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)
