@@ -170,6 +170,13 @@ check('a path, ground or water refused: looked at in the background', [ans(s) fo
 check('... lakes that differ: compared with the list of that guest', ans('REFUSED|LPRINT|not the same|1,2,3,4') == (0, 1, 0), (list(g.LIST.values()), list(g.SHARED.values())))
 check('... nothing while the zoo is sent, nor for a path that is taken back', ans('REFUSED|PATH|synchronising') == ans('REFUSED|LAKE|synchronising') == (0, 0, 0) and (R.execute('BACK = true') or ans('REFUSED|PATH|slope') == (0, 0, 0)))
 R.execute('BACK, BROKEN = nil, true'); check('... an error in it: the zoo is shared as before', ans('REFUSED|PATH|slope') == (1, 0, 1)); R.execute('MPZ.Heal = nil'); check('... without it: as before', ans('REFUSED|PATH|slope') == ans('REFUSED|LPRINT|not the same|1') == (0, 0, 1))
+# a change the other game refused cannot be taken back, because something was built meanwhile (two PCs, 31/12/2026)
+R.execute("""MPZ.Heal = { Look = function(w, s) LOOKED[#LOOKED + 1] = w .. "@" .. tostring(s) return true end } H, nFrom, uncovered = {}, 0, function(s, k) SHARED[#SHARED + 1] = s end L = function() end acquire = L wait = L strokeEnd = L idle = L
+HD = { US = { tN = {}, Above = function() return nil end }, tBackFor = { k1 = 1 }, nLater = 0, closed = L, undoCheck = L, toldAt = function() return "PLACE1" end, heal = function(w, b, k, s) if not pcall(MPZ.Heal.Look, w, s) then uncovered(w, k) end end }
+""" + cut('HD.tPathKind = {', '\nHD.tBackOf') + '\n' + cut('H.TAKEBACK = function(a)', '\n  local r, bAll = {}, true') + ' end')
+def back(s, late=None): g.LOOKED, g.SHARED = R.table(), R.table(); r = R.globals().H.TAKEBACK(R.table('TAKEBACK', 'k1', s, late)); return r, list(g.LOOKED.values()), len(g.SHARED)
+r = back('REFUSED PATH approx=true can=false'); check('a refused path that cannot be taken back: put right in the background, the zoo is not sent', r[0].endswith('|no') and len(r[1]) == 1 and r[1][0].endswith('@PLACE1') and r[2] == 0, r)
+check('... a blueprint, or a player who does not answer: as before', back('REFUSED BLUEPRINT approx=true can=false')[1:] == back('REFUSED PATH approx=true can=false', 'late')[1:] == ([], 1), back('REFUSED BLUEPRINT approx=true can=false'))
 for bad in ('HEAL|1|' + 'x' * 2000, 'HEALA|1|x|y|z', 'HEALA', 'HEALQ'):
     for L in p.g: L.globals().recv(bad, 2)
 check('damaged messages: without effect', not p.told())

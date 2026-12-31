@@ -182,7 +182,25 @@ end
 -- when it comes back. Seen on the two functions of the hub that send them.
 local tSendNames = { "MarketUISetAnimalToBeSentToZoo", "StorageUISetAnimalsToBeSentToZoo" }
 MPZ.tHubWrap = MPZ.tHubWrap or {}
+-- The game keeps "back to its habitat" from one trip to the next: after an animal was sent back from storage that way, one bought at the market was
+-- sent to a habitat it never had, the tool that places it did not open, and the whole zoo went to the others (two PCs, 31/12/2026).
+M.WatchReturn = function()
+  local W = api.world.GetWorldAPIs()
+  local P = W and W.park
+  local f = global.type(P) == "table" and P.GetAndClearPendingSendToZooEntityIDs
+  if global.type(f) ~= "function" or f == MPZ.fnReturnSeen then return end
+  MPZ.fnReturnSeen = function(...)
+    local t, b = f(...)
+    if global.type(t) == "table" and #t > 0 then
+      if b and MPZ.bHubReturn == false then b = false MPZ.log("LINK new animals: the game would send them to a habitat they never had, the tool that places them opens instead") end
+      MPZ.bHubReturn = nil
+    end
+    return t, b
+  end
+  global.rawset(P, "GetAndClearPendingSendToZooEntityIDs", MPZ.fnReturnSeen)
+end
 M.WatchArrivals = function()
+  pcall(M.WatchReturn)
   local P = api.planetHub
   if global.type(P) ~= "table" then return end
   for _, k in global.ipairs(tSendNames) do
@@ -199,6 +217,7 @@ M.WatchArrivals = function()
           return
         end
         MPZ.bArrivals = true
+        MPZ.bHubReturn = k == "StorageUISetAnimalsToBeSentToZoo" and global.select(2, ...) == true
         if MPZ.Link and MPZ.Link.ArrivalsMine then MPZ.Link.ArrivalsMine() end
         MPZ.log("LINK animals sent from the hub to the zoo (" .. k .. ")")
         return fOrig(...)

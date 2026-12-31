@@ -244,6 +244,10 @@ H.execute('PLACING = true NREST = 1'); ok = bringx(('Frog', 0), ('Frog', 0)); ru
 G.execute('BAD = MPZ.Exhibit.Read("x~k~Ants~1~0~")'); H.execute('PLACING, NREST = true, nil'); r = H.eval('(function() local n = 0 for _ in pairs(EX) do n = n + 1 end return n end)()'); G.execute('EX = {} EXADD("Ants", 1, "Faux", 0, "br-x")'); G.eval('MPZ.Twin.Give({ "br-x" }, -200, -9)'); run(60)
 check('... une fourmi annoncee femelle (message fabrique) : jamais donnee au jeu', H.eval('(function() local n = 0 for _ in pairs(EX) do n = n + 1 end return n end)()') == r, r)
 check('aucun animal inconnu n\'est jamais demande au jeu', not H.eval('STOPPED') and not G.eval('STOPPED'))
+# the game keeps "back to its habitat" for the animal bought next (two PCs, 31/12/2026)
+LS = open('dev/link.lua', encoding='utf8').read(); k = lupa.LuaRuntime(unpack_returned_tuples=True); k.execute('MPZ, M, global = { log = function() end }, {}, _G PEND, BACK = { 7 }, true PARK = { GetAndClearPendingSendToZooEntityIDs = function() return PEND, BACK end } api = { world = { GetWorldAPIs = function() return { park = PARK } end } }\n' + LS[LS.index('M.WatchReturn = function()'):LS.index('M.WatchArrivals = function()')] + '\nM.WatchReturn() M.WatchReturn() function ask() local t, b = PARK:GetAndClearPendingSendToZooEntityIDs() return #t .. tostring(b) end')
+r = [k.eval('ask()')]; k.execute('MPZ.bHubReturn = false PEND = {}'); r.append(k.eval('ask()')); k.execute('PEND = { 7 }'); r += [k.eval('ask()'), k.eval('ask()')]; k.execute('MPZ.bHubReturn = true'); r.append(k.eval('ask()'))
+check('un achat apres un retour de reserve : a poser, pas renvoye dans un enclos qu\'il n\'a jamais eu ; un vrai retour reste un retour', r == ['1true', '0true', '1false', '1true', '1true'], r)
 # ---- the same animal taken out of storage in several games (the host's zoo comes to each with what is in its storage)
 S = [game(1000, False), game(5000, True), game(8000, True)]; HAB = {0: 1900, 1: 5900, 2: 8900}; SAID = {}
 def put(i, g, hab=0, x=2, store=False):

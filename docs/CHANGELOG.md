@@ -36,6 +36,8 @@ Most of this version was written by [GMoon777](https://github.com/GMoon777) (pul
   animal stands for which: one stays, where the host has it, and the player who came second is told. (exhibits are as before; GMoon777)
 - **Animals brought from the planet hub are shared one by one in more cases**, instead of the whole zoo being sent: those placed more than five minutes after the hub,
   those placed while the game is paused, and the one that goes back by itself from storage to its habitat.
+  After such a return, the game itself did not let you place the next animal you bought; the mod puts that right.
+- **A path that another player's game refused, when somebody had built meanwhile, no longer sends the zoo**: that place is put right in the background.
 - **Paths, ground and lakes that differ in one player's zoo are put right in the background**, piece by piece, from the host's. Once nobody has
   built for a few seconds, the host asks each player whether the places that were built on look the same there, and gives again only what is
   missing, takes away what is too much and levels the ground. When that did not help, that player alone

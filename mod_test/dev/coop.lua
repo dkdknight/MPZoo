@@ -6074,6 +6074,7 @@ H.UNDO, H.REDO = HD.undoTold, HD.undoTold
 -- looks at its own steps before it follows (UNDO|...|back). When that cannot be, and at the third refusal of the same game in five minutes
 -- (its zoo is another one), the zoo is sent as before.
 HD.tTakeable = { PATH = true, DELCHUNK = true, DELVOL = true, OUTLINE = true, HANDLES = true, BLUEPRINT = true, BARRIER = true }
+HD.tPathKind = { PATH = true, DELCHUNK = true, DELVOL = true, OUTLINE = true, HANDLES = true }
 HD.tBackOf, HD.tBackFor, HD.tBpName, HD.tBpNo = {}, {}, setmetatable({}, { __mode = "k" }), {}   -- (tBackFor: change -> the player whose game refused it)
 -- the answer to such a change, with the name of the change when it is refused (an error is not one: that game may have stopped halfway, the zoo is sent)
 HD.answer = function(a, res)
@@ -6131,7 +6132,15 @@ end
 H.TAKEBACK = function(a)
   if nFrom ~= 0 then return "REFUSED|TAKEBACK" end
   local sKey, US = tostring(a[2]), HD.US
-  local function no(s) L("not taken back, " .. s) uncovered("a change the other game could not make: " .. tostring(a[3]), HD.tBackFor[sKey]) return "OK|TAKEBACK|no" end
+  -- (nothing was undone yet and it is a path: the host's paths and ground there are put right here, in the background. The whole zoo was sent for it, 31/12/2026)
+  local function no(s, bHeal)
+    if bHeal and HD.tPathKind[tostring(a[3]):match("^REFUSED (%u+)") or ""] then
+      L("not taken back, " .. s)
+      HD.heal("a refused path that could not be taken back: " .. tostring(a[3]):sub(1, 160), false, HD.tBackFor[sKey], HD.toldAt(sKey))
+      return "OK|TAKEBACK|no"
+    end
+    L("not taken back, " .. s) uncovered("a change the other game could not make: " .. tostring(a[3]), HD.tBackFor[sKey]) return "OK|TAKEBACK|no"
+  end
   if a[4] == "late" then return no("a player does not answer") end
   HD.closed(600)
   acquire() wait(idle)
@@ -6140,10 +6149,10 @@ H.TAKEBACK = function(a)
   wait(idle) strokeEnd()
   HD.undoCheck()
   if (US.tN[sKey] or 0) % 2 == 1 then return "OK|TAKEBACK|undone" end
-  if not US:Above(sKey) then return no("it is not the last thing its player did, or this player is in the middle of something") end
+  if not US:Above(sKey) then return no("it is not the last thing its player did, or this player is in the middle of something", true) end
   if HD.undoRide() and not HD.leaveTrack() then return no("a ride is being built") end
   local n = US:Above(sKey)
-  if not n then return no("something was built meanwhile") end
+  if not n then return no("something was built meanwhile", true) end
   local r, bAll = {}, true
   for _ = 1, n do
     local t, bUnknown = HD.undoStep("UNDO")

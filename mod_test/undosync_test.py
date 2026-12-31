@@ -24,6 +24,7 @@ REAL = L.execute('''return function(G)
   local function out(s, k) G.out(s, k) end
   HD.clear = function(_, f, fNo) G.clear(f, fNo) end
   local function uncovered(s) G.uncovered(s) end
+  HD.heal, HD.toldAt = uncovered, function() end   -- (here, a place put right from the host's counts as its zoo)
   local function acquire() end
   local function idle() return true end
   local function wait(fn) G.during() assert(fn()) end   -- (the game goes on meanwhile: its story as well)
