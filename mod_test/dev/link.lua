@@ -406,7 +406,7 @@ local function takeNeeded()
   local r, t = nil, now()
   for k, at in global.pairs(M.tNeed) do
     if not (M.tPeers[k] and M.tPeers[k].bHello) then M.tNeed[k] = nil
-    elseif t >= at and not M.tAway[k] and not (M.tPlacing and M.tPlacing[k] and t - M.tPlacing[k] < 330) then r = r or {} r[k] = true end
+    elseif t >= at and not M.tAway[k] and not (M.tPlacing and M.tPlacing[k] and t - M.tPlacing[k] < 330) and not (M.IsLate and M.IsLate(k)) then r = r or {} r[k] = true end
   end
   return r
 end
@@ -748,15 +748,26 @@ M.WatchArrivalWait = function()
     for _, g in global.ipairs(w.tGuids) do if not set[g] then bDone = false break end end
     sWhy = "the new animals are in their habitat"
   elseif t - w.t0 > 30 then bDone, sWhy = true, "no animal to place was shown" end
-  if not bDone and t - w.t0 > 300 then bDone, sWhy = true, "5 minutes went by" end
-  if not bDone then return end
-  if w.tGuids and M.sRole == "guest" and sWhy == "the new animals are in their habitat" and MPZ.Twin and MPZ.Exhibit and not MPZ.bNoTwin and M.sHostMode ~= "ScenarioCareer" then
-    local okN, sNot = pcall(MPZ.Twin.NotYet, w.tGuids)   -- (listed there, but still in its crate)
-    if okN and sNot and t - (w.tListed or t) < 90 then
-      if not w.tListed then w.tListed = t L("new animal " .. sNot:sub(1, 8) .. " is in its habitat but not out of its crate: waited for") send("HANDOFF|PLACING") end
-      return
+  -- Still to be placed after five minutes, or the game is paused and nobody carries them: a guest goes on waiting, and only its own zoo is left alone
+  -- meanwhile (HANDOFF|LATE); the others go on as if nothing was. Its whole zoo was sent to everybody for that.
+  local bLate = M.sRole == "guest" and w.tGuids and MPZ.Twin and MPZ.Exhibit and not MPZ.bNoTwin and M.sHostMode ~= "ScenarioCareer"
+  if bDone and bLate and sWhy == "the new animals are in their habitat" then
+    local okN, s = pcall(MPZ.Twin.NotYet, w.tGuids)   -- (listed there, but still in its crate)
+    if okN and s then
+      bDone = false
+      if not w.tListed then w.tListed = t L("new animal " .. s:sub(1, 8) .. " is in its habitat but not out of its crate: waited for") send("HANDOFF|PLACING") end
     end
   end
+  if not bDone and bLate and t - w.t0 > 300 and t - (w.tListed or -999) > 90 and t - w.t0 < 1800 then
+    if not w.tLate then
+      L("the new animals are not in their habitat after 5 minutes: they are shared when they are")
+      announce("Vos nouveaux animaux ne sont pas encore dans leur enclos : ils seront partagés dès qu'ils y seront.", "Your new animals are not in their habitat yet: they are shared as soon as they are.")
+    end
+    if t - (w.tLate or -99) > 60 then w.tLate = t send("HANDOFF|LATE") end
+    return
+  end
+  if not bDone and t - w.t0 > 300 then bDone, sWhy = true, bLate and "30 minutes went by" or "5 minutes went by" end
+  if not bDone then return end
   M.tArrivalWait = nil
   -- all in their habitat or their exhibit: made one by one in the other games, nobody loads the zoo (twin.lua, exhibit.lua)
   local bTwin = MPZ.Twin and MPZ.Exhibit and not MPZ.bNoTwin and M.sHostMode ~= "ScenarioCareer"
@@ -787,7 +798,14 @@ M.GivePaid = function(c, cc)   -- (also when its word came late). What a later v
   else M.nHubSpent, M.nHubSpentCc = (M.nHubSpent or 0) - (c or 0), (M.nHubSpentCc or 0) - (cc or 0) end
 end
 M.GiveDone = function(c, cc) M.GivePaid(c, cc) send(M.tArrivalWait and "HANDOFF|PLACING" or "HANDOFF|PLACED") end
-M.IsPlacing = function(k, bAgain) local t = M.tPlacing and M.tPlacing[k] if t and bAgain then M.tPlacing[k] = now() end return t and now() - t < 330 or false end
+-- (late: its animals are not in their habitat yet, and nobody waits for it any more, but its own zoo is not replaced)
+M.tLate = {}
+M.IsLate = function(k) local t = M.tLate[k] return t ~= nil and now() - t < 150 end
+M.IsPlacing = function(k, bAgain)
+  local t = M.tPlacing and M.tPlacing[k]
+  if t and bAgain then M.tPlacing[k] = now() elseif bAgain and M.IsLate(k) then M.tLate[k] = now() end
+  return t and now() - t < 330 or M.IsLate(k)
+end
 M.GiveFailed = function()
   send("HANDOFF|PLACING")
   M.sWhyShare = "animals brought from the hub"
@@ -839,7 +857,8 @@ M.OnHandoff = function(a, k)
       local kNow = M.Bringing()
       if kNow == nil or kNow == k then M.tPlacing = { [k] = now() }
       else sendTo(k, "HANDOFF|DENY|" .. M.BringerName(kNow)) end   -- both clicked at the same moment
-    elseif c == "PLACED" then if M.tPlacing then M.tPlacing[k] = nil end
+    elseif c == "PLACED" then M.tLate[k] = nil if M.tPlacing then M.tPlacing[k] = nil end
+    elseif c == "LATE" then M.tLate[k] = now() if M.tPlacing then M.tPlacing[k] = nil end
     elseif c == "ASK" then
       -- another player's animals are on their way to everybody, or this one's: that zoo first. A zoo handed over now would erase them
       local kNow = M.Bringing()
@@ -980,6 +999,7 @@ local function peerLost(k)
   M.tNeed[k], M.tWhyNeed[k], M.tNeedLast[k], M.tFails[k], M.tDirty[k], M.tTwice[k] = nil, nil, nil, nil, nil, nil
   if MPZ.Coop and MPZ.Coop.Forget then pcall(MPZ.Coop.Forget, k) end
   if M.tPlacing then M.tPlacing[k] = nil end
+  M.tLate[k] = nil
   local bWasUp = M.bUp
   updateUp()
   if M.sRole == "host" then
@@ -1031,6 +1051,7 @@ M.Start = function(sRole, sPeer, nPort, sPassword)
   M.tAskAt, M.tLastAsk = nil, nil
   M.tShareAt, M.bOwed, M.nHandoffFrom, M.tHandoffStart, M.sHandoff, M.bHandoffPending = nil, nil, nil, nil, nil, false
   M.sRestartLate = nil
+  M.tLate = {}
   M.sBringing, M.tPlacing, M.tHostBring, M.nBroughtBy, M.tToldBring = nil, nil, nil, nil, nil
   M.tOut = nil   -- (twin.lua)
   if sRole == "host" then L("listen " .. M.nPort .. " -> " .. tostring(N.listen(M.nPort))) end
