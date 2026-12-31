@@ -90,6 +90,7 @@ local function compute(Y)
   t.zones = "-"
   if MPZ.ZoneSync and MPZ.ZoneSync.Summary then local ok3, z = pcall(MPZ.ZoneSync.Summary) t.zones = ok3 and z or "?" end
   local ok4, x = pcall(exhibits) t.exhibits = ok4 and x or "?"
+  local ok5, l = pcall(function() return hash(MPZ.Coop.Look.lakes()) end) t.lakes = ok5 and tostring(l) or "?"
   t.nTime = api.time.GetTotalTimeUnscaled()
   return t
 end
@@ -168,6 +169,13 @@ MPZ.Coop.H.DRIFT = function(a)
     else M.tBad[k] = 0 if k == "parts" and MPZ.Mend then MPZ.Mend.Same() end end
   end
   if MPZ.Mend and not MPZ.bNoMend then MPZ.Mend.Again() end
+  local sL, sMine = a[8] or "?", mine.lakes or "?"
+  if MPZ.Heal and not MPZ.bNoHeal and sL ~= "?" and sMine ~= "?" and sL ~= sMine then
+    M.nLakeBad = sL == M.sLakeHost and sMine == M.sLakeMine and (M.nLakeBad or 0) + 1 or 1
+    -- (the host then compares lake by lake, heal.lua; less and less often if it stays: the last figure of a place can differ for ever)
+    if M.nLakeBad == 2 or M.nLakeBad == 12 or M.nLakeBad % 90 == 0 then L("the lakes differ, the host looks at them") MPZ.Coop.N.send("HEALQ|lakes") end
+  else M.nLakeBad = 0 end
+  M.sLakeHost, M.sLakeMine = sL, sMine
   if #tWhy > 0 then
     M.sLast = table.concat(tWhy, ", ")
     -- the animals of the exhibits alone (a birth, a death in the host's game): the host's zoo is asked for at most every ten
@@ -358,7 +366,7 @@ MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function()
       tNext = api.time.GetTotalTimeUnscaled() + 5
       if not MPZ.sCoopPeer and M.tMine and t >= tSend and not (MPZ.Link and MPZ.Link.bHostSyncing) then
         tSend = t + 10
-        MPZ.Coop.N.send("DRIFT|" .. M.Read() .. "|" .. activity())
+        MPZ.Coop.N.send("DRIFT|" .. M.Read() .. "|" .. activity() .. "|" .. tostring(M.tMine.lakes or "?"))
         M.nSent = M.nSent + 1
       end
     end

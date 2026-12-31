@@ -627,9 +627,9 @@ local function onFrame(s, k)
   elseif c == "HANDOFF" then L("recv " .. s .. " from " .. k) M.OnHandoff(a, k)
   elseif M.bHubHold and (c == "OK" or c == "REFUSED" or c == "ERROR") then M.tBuf[#M.tBuf + 1] = { s = s, k = k }   -- answers to this game's actions: kept too
   elseif M.bHubHold and (c == "PIPEL" or c == "PIPEQ" or c == "PIPEA") then M.tBuf[#M.tBuf + 1] = { s = s, k = k }   -- the water networks: compared once this player is back, in order
-  elseif M.bHubHold and (c == "DRIFT" or c == "DRIFTA" or c == "STAFFA" or c == "PONG" or tStream[c]) then return   -- comparisons and streams of meanwhile: out of date
+  elseif M.bHubHold and (c == "DRIFT" or c == "DRIFTA" or c == "STAFFA" or c == "SAMEQ" or c == "HEAL" or c == "PONG" or tStream[c]) then return   -- comparisons and streams of meanwhile: out of date
   elseif tStream[c] then return   -- streams and answers of the old session: nothing to keep
-  elseif M.bHold and (c == "DRIFT" or c == "DRIFTA" or c == "DRIFTQ" or c == "STAFFA" or c == "STAFFQ" or c == "PIPEA" or c == "PIPEQ" or c == "PIPEL" or c == "TWINQ" or c == "TWINA" or c == "GENEQ" or c == "GENEA" or c == "EXQ" or c == "EXA" or c:sub(1, 4) == "MEND") then return   -- comparisons of the zoo that is being replaced: never replayed on the new one
+  elseif M.bHold and (c == "DRIFT" or c == "DRIFTA" or c == "DRIFTQ" or c == "STAFFA" or c == "STAFFQ" or c == "PIPEA" or c == "PIPEQ" or c == "PIPEL" or c == "TWINQ" or c == "TWINA" or c == "GENEQ" or c == "GENEA" or c == "EXQ" or c == "EXA" or c == "SAMEQ" or c:sub(1, 4) == "HEAL" or c:sub(1, 4) == "MEND") then return   -- comparisons of the zoo that is being replaced: never replayed on the new one
   elseif M.bHold then M.tBuf[#M.tBuf + 1] = { s = s, k = k }   -- an action made meanwhile: replayed afterwards, in order
   end
 end

@@ -25,7 +25,7 @@ L.execute('NO = 1'); r = chunk('a'); check('the game refuses once: tried again h
 L.execute('NO = 2'); r = chunk('a'); check('... twice: refused, with the reason', r[0] == 'REFUSED|DELCHUNK|1|can=false', r)
 # the answer of another game to a change of path: a refusal is never left there (the real rule)
 rule = next(l for l in read('coop.lua').split('\n') if 'a path the other game could not make' in l)
-A = L.eval('function(x) local a, s = x, "s" local r local function uncovered(w) r = w end local k, HD = 1, { takeBack = function(_, x) return x.sKey ~= nil end } %s return r end' % rule.strip())
+A = L.eval('function(x) local a, s = x, "s" local r local function uncovered(w) r = w end local k, HD = 1, { takeBack = function(_, x) return x.sKey ~= nil end, heal = uncovered } %s return r end' % rule.strip())
 def ans(*t): return A(L.table(*t))
 check('a path, a hole or a demolition the other game refused, or that stopped there: the zoo is shared', all(ans(k, c, 'x') for k in ('REFUSED', 'ERROR') for c in ('PATH', 'DELCHUNK', 'DELVOL', 'OUTLINE')))
 check('... not one that was made, nor one refused because the zoo is being sent', not ans('OK', 'PATH', 'nil') and not ans('REFUSED', 'PATH', 'synchronising') and not ans('REFUSED', 'PARTS', 'x'))
