@@ -530,17 +530,29 @@ local function commit(B)
   B.sState = "done"
   if MPZ.Link then
     MPZ.Link.tOut = MPZ.Link.tOut or {}
-    for g, sHere in pairs(B.tOwn) do if g ~= sHere then MPZ.Link.tOut[g] = sHere end end
+    -- (all that stood for it before: the one made for a first player may be in storage in its turn when a second one takes out its own copy)
+    local tOld = {}
+    for g, sHere in pairs(B.tOwn) do
+      local h, tSeen = g, { [sHere] = true }
+      while h and not tSeen[h] do
+        tSeen[h], tOld[h] = true, sHere
+        h = MPZ.Link.tOut[h]
+      end
+    end
+    for g, sHere in pairs(tOld) do MPZ.Link.tOut[g] = sHere end
     -- Its original is still in the storage of the host: sold there, or taken out once this session is forgotten, it would be there twice.
     -- (one in storage is in no list of animals: the game finds it by its GUID)
-    if MPZ.bTakeStored ~= false then
-      for g, sHere in pairs(B.tOwn) do
-        local okE, e = pcall(A.AnimalGUIDToEntityID, A, g)
-        if g ~= sHere and okE and e and e ~= 0 then
+    -- (the text comes from another player: the game is only asked about what looks like a GUID, and only when something is in storage)
+    local okS, nStored = pcall(function() return W.park:GetNumberOfAnimalsInTradeCentre() end)
+    if MPZ.bTakeStored ~= false and not (okS and nStored == 0) then
+      for g, sHere in pairs(tOld) do
+        local okE, e = false, nil
+        if g:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") then okE, e = pcall(A.AnimalGUIDToEntityID, A, g) end
+        if okE and e and e ~= 0 then
           local ok, n = pcall(A.GetCurrentLocationType, A, e)
           if ok and n ~= nil and n == A.CurrentLocationType_TradeCentre then
             local okR, err = fTake(e)
-            L("animal " .. g:sub(1, 8) .. ": the one in storage goes, " .. B.tOwn[g]:sub(1, 8) .. " stands for it -> " .. tostring(okR) .. " " .. tostring(err or ""))
+            L("animal " .. g:sub(1, 8) .. ": the one in storage goes, " .. sHere:sub(1, 8) .. " stands for it -> " .. tostring(okR) .. " " .. tostring(err or ""))
           end
         end
       end

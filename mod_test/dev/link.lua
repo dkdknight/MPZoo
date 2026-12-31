@@ -194,6 +194,12 @@ M.WatchReturn = function()
     if global.type(t) == "table" and #t > 0 then
       if b and MPZ.bHubReturn == false then b = false MPZ.log("LINK new animals: the game would send them to a habitat they never had, the tool that places them opens instead") end
       MPZ.bHubReturn = nil
+      -- (all of those that go back, by the game's own list: they leave storage one after the other, and one still in storage is in no list of animals)
+      if b then
+        local r = {}
+        for _, e in global.ipairs(t) do local okG, g = pcall(function() return W.animals:EntityIDToAnimalGUID(e) end) if okG and g ~= nil then r[#r + 1] = { g = tostring(g), e = e } end end
+        MPZ.tHubBack = #r > 0 and r or nil
+      end
     end
     return t, b
   end
@@ -218,6 +224,7 @@ M.WatchArrivals = function()
         end
         MPZ.bArrivals = true
         MPZ.bHubReturn = k == "StorageUISetAnimalsToBeSentToZoo" and global.select(2, ...) == true
+        MPZ.tHubBack = nil
         if MPZ.Link and MPZ.Link.ArrivalsMine then MPZ.Link.ArrivalsMine() end
         MPZ.log("LINK animals sent from the hub to the zoo (" .. k .. ")")
         return fOrig(...)
@@ -765,11 +772,31 @@ M.Returned = function(w)
   for g in global.pairs(ok and t or {}) do if not w.tBefore[g] and not tMade[g] then r[#r + 1] = g end end
   if #r > 0 then L(#r .. " animal(s) went back to their habitat by themselves") return r end
 end
+-- Several go back at once, and a keeper fetches them one after the other: those that are there are given, the others are waited for. One that no
+-- keeper can bring stays in storage: nothing of it is to be shared. -> those to give now, those still to come
+local function stillStored(x)
+  local A = api.world.GetWorldAPIs().animals
+  local ok, n = pcall(A.GetCurrentLocationType, A, x.e)
+  return ok and n ~= nil and n == A.CurrentLocationType_TradeCentre
+end
+M.BackSplit = function(w, set)
+  local tNow, tLater = {}, {}
+  for _, x in global.ipairs(w.tBack) do
+    if set[x.g] and not MPZ.Twin.NotYet({ x.g }) then tNow[#tNow + 1] = x.g else tLater[#tLater + 1] = x end
+  end
+  return tNow, tLater
+end
 M.WatchArrivalWait = function()
   local w = M.tArrivalWait
   if not w then return end
   local t = now()
   if M.sRole == "guest" and MPZ.Twin and MPZ.Twin.tGive then w.t0 = t return end   -- (those of a visit before this one are being given: their turn first; it ends within minutes)
+  if not w.tGuids and MPZ.tHubBack and M.sRole == "guest" then
+    w.tBack, MPZ.tHubBack = MPZ.tHubBack, nil
+    w.tGuids = {} for _, x in global.ipairs(w.tBack) do w.tGuids[#w.tGuids + 1] = x.g end
+    if w.tKeep then w.tBack = nil for _, g in global.ipairs(w.tKeep) do w.tGuids[#w.tGuids + 1] = g end end   -- (with others: all together, as before)
+    L(#w.tGuids .. " animal(s) of storage go back to their habitat by themselves")
+  end
   if not w.tGuids then
     w.tGuids = placingGuids() or t - w.t0 > 12 and M.Returned(w) or t - w.t0 > 30 and w.tKeep or nil
     if w.tGuids then
@@ -795,6 +822,28 @@ M.WatchArrivalWait = function()
     if okN and s then
       bDone = false
       if not w.tListed then w.tListed = t L("new animal " .. s:sub(1, 8) .. " is in its habitat but not out of its crate: waited for") send("HANDOFF|PLACING") end
+    end
+  end
+  if not bDone and bLate and w.tBack and #w.tBack > 1 and t - w.t0 > 20 then
+    local okB, tNow, tLater = pcall(M.BackSplit, w, placedGuids())
+    if okB and #tNow > 0 and #tLater > 0 then
+      local okG, bGiven = pcall(MPZ.Twin.Give, tNow, M.nHubSpent, M.nHubSpentCc)
+      if not okG then MPZ.Twin.tGive = nil end
+      if okG and bGiven then
+        L(#tNow .. " of them are there, " .. #tLater .. " still to come")
+        local r = {} for _, x in global.ipairs(tLater) do r[#r + 1] = x.g end
+        w.tBack, w.tGuids, w.tListed = tLater, r, nil
+        return
+      end
+    end
+  end
+  if not bDone and bLate and w.tBack and t - w.t0 > 300 then
+    local bAll = true
+    for _, x in global.ipairs(w.tBack) do bAll = bAll and stillStored(x) end
+    if bAll then
+      L(#w.tBack .. " animal(s) could not go back to their habitat, still in storage: nothing to share")
+      M.tArrivalWait = nil send("HANDOFF|PLACED")
+      return
     end
   end
   if not bDone and bLate and t - w.t0 > 300 and t - (w.tListed or -999) > 90 and t - w.t0 < 1800 then

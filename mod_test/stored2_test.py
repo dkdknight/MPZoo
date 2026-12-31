@@ -42,6 +42,23 @@ check('un seul animal de plus, chez les deux', all(x.startswith('%d in' % (int(b
 check('aucun zoo recharge', (syncs(1), syncs(2)) == s0, (s0, syncs(1), syncs(2)))
 ok, r = alike(60); check('les memes animaux des deux cotes', ok, r)
 check('les deux jeux tiennent', alive(1) and alive(2)); same_parts('memes pieces')
+# two at once: the keepers fetch them one after the other
+n0 = both(ALL); nS = inside(); r = [store(1)]; time.sleep(5); r.append(store(1)); say('stored:', r)
+t = time.time()
+while time.time() - t < 240 and inside() != [n + 2 for n in nS]: time.sleep(4)
+check('deux animaux ranges sont dans la reserve des deux jeux', inside() == [n + 2 for n in nS], (n0, both(ALL)))
+s0 = (syncs(1), syncs(2)); lua(2, STORAGE, 4); dt, q = wait(2, W, 'startscreenglobe', 60); check('l\'invite est au hub, encore', dt is not None, q); time.sleep(8)
+lua(2, "pcall(api.planetHub.StorageUIRequestData) return 1", 3); time.sleep(4); q = val(2, IDS); say(q)
+t2 = [next((x.split('=')[0] for x in q.split() if y.split()[0][:8] in x), None) for y in r]
+if None in t2: t2 = [x.split('=')[0] for x in q.split() if '=nil' not in x and '=false' not in x][:2]
+say('ids:', t2, lua(2, "local ok,e=pcall(api.planetHub.StorageUISetAnimalsToBeSentToZoo,{'%s'},true) local hud=require('StartScreen.Shared.BaseStartScreenMode').GetCurrentMode().startScreenHUD hud.bActivateForegroundWorld=true return tostring(ok)..' '..tostring(e)" % "','".join(t2), 4)[0])
+dt, q = wait(2, W, 'sandbox game', 120); check('l\'invite est de retour, avec deux animaux', dt is not None, q)
+t = time.time()
+while time.time() - t < 280 and inside() != nS: time.sleep(4)
+check('... l\'echange se termine', rest(300), both(W)); time.sleep(20); a = both(ALL); say(a, 'before', n0)
+check('... les deux sont dehors, rien d\'eux dans la reserve, chez les deux', a == n0, (n0, a))
+check('... aucun zoo recharge', (syncs(1), syncs(2)) == s0, (s0, syncs(1), syncs(2)))
+ok, q = alike(60); check('... les memes animaux des deux cotes', ok, q)
 # the animal bought next: the game kept 'back to its habitat' for it, and nothing opened to place it (link.lua, WatchReturn)
 exec(h2[h2.index('BUYJS = '):h2.index('# 2. the host brings')])
 buy_and_place(2, 'de l\'invite, apres la reserve')

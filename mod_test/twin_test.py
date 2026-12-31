@@ -17,7 +17,7 @@ package.preload["TransformQ"] = function() return { FromOrPos = function(q, v) r
 EX, EXDEAD = {}, {}
 EXADD = function(sp, sex, sName, nWait, uid) nSeq = nSeq + 1 EX[nOff + nSeq] = { sp = sp, sex = sex, sName = sName, con = false, nWait = nWait or 0, uid = uid or ('uid-' .. (nOff + nSeq)), sGenes = tostring(nSeq % 4):rep(72), nAge = 5, nEnd = 7200, col = nSeq / 100, pat = nSeq / 200 } return nOff + nSeq end
 local function an(e) return AN[e] or error("THE GAME STOPS: no animal " .. tostring(e)) end
-ADD = function(t) nSeq = nSeq + 1 local e = nOff + nSeq t.g = t.g or ("guid-" .. e) AN[e] = t return e end
+ADD = function(t) nSeq = nSeq + 1 local e = nOff + nSeq t.g = t.g or ("%08x-0000-0000-0000-%012x"):format(e, e) AN[e] = t return e end
 local A = { CurrentLocationType_Habitat = 1, CurrentLocationType_TradeCentre = 2, CurrentLocationType_Quarantine = 3, CurrentLocationType_VetSurgery = 4, CurrentLocationType_BeingCarried = 5,
   GetCurrentLocationType = function(_, e) local x = an(e) return x.nLoc or x.bStore and 2 or 1 end, EntityIDToAnimalGUID = function(_, e) return an(e).g end, AnimalGUIDToEntityID = function(_, g) for e, x in pairs(AN) do if x.g == g then return e end end end, IsAlive = function(_, e) return not an(e).bDead end, IsAnimalBoxed = function(_, e) return an(e).bBox or false end, IsEscaped = function() return false end,
   GetAssignedHabitatEntityID = function(_, e) return an(e).h end, GetAnimalVisual = function(_, e) an(e) return e end, GetGender = function(_, e) return an(e).nG end, GetAgeStatus = function(_, e) return an(e).bAdult and 1 or 0 end,
@@ -96,7 +96,7 @@ def birth(g, **k): H.execute('BABY = ADD({ g = "%s", sSpecies = "Lion", nG = 1, 
 birth('host-cub'); lists()
 check('une naissance chez l\'hote : l\'invite fabrique l\'animal, sous le nom de l\'hote', named(G) == named(H) == ['host-cub', 'old-1'], (named(H), named(G)))
 x = G.eval('(function() for e, x in pairs(AN) do if MPZ.GuidOf(e) == "host-cub" then return x.sSpecies .. x.nG .. tostring(x.bAdult) .. x.x .. " " .. x.z .. " " .. x.col .. " " .. x.pat .. " " .. x.sName .. " " .. x.g end end end)()')
-check('... meme espece, sexe, age, place, couleurs et nom ; un autre numero dans son jeu', x.startswith('Lion1false7.0 8.0 0.968855679 0.710686743 Cub  one guid-5'), x)
+check('... meme espece, sexe, age, place, couleurs et nom ; un autre numero dans son jeu', x.startswith('Lion1false7.0 8.0 0.968855679 0.710686743 Cub  one 0000'), x)
 check('... sans demander le zoo', G.eval('#ASK') == 0)
 run(); s = G.eval('(function() for e, x in pairs(AN) do if MPZ.GuidOf(e) == "host-cub" then return x.sGenes .. " " .. math.floor(x.nAge) .. " " .. tostring(x.sTail) end end end)()').split()
 check('... puis ses genes et son age', s[0] == GENES[::-1] and 60 <= int(s[1]) <= 80 and s[2] == '0102030405060708090a0b0c', s)
@@ -248,6 +248,24 @@ check('aucun animal inconnu n\'est jamais demande au jeu', not H.eval('STOPPED')
 LS = open('dev/link.lua', encoding='utf8').read(); k = lupa.LuaRuntime(unpack_returned_tuples=True); k.execute('MPZ, M, global = { log = function() end }, {}, _G PEND, BACK = { 7 }, true PARK = { GetAndClearPendingSendToZooEntityIDs = function() return PEND, BACK end } api = { world = { GetWorldAPIs = function() return { park = PARK } end } }\n' + LS[LS.index('M.WatchReturn = function()'):LS.index('M.WatchArrivals = function()')] + '\nM.WatchReturn() M.WatchReturn() function ask() local t, b = PARK:GetAndClearPendingSendToZooEntityIDs() return #t .. tostring(b) end')
 r = [k.eval('ask()')]; k.execute('MPZ.bHubReturn = false PEND = {}'); r.append(k.eval('ask()')); k.execute('PEND = { 7 }'); r += [k.eval('ask()'), k.eval('ask()')]; k.execute('MPZ.bHubReturn = true'); r.append(k.eval('ask()'))
 check('un achat apres un retour de reserve : a poser, pas renvoye dans un enclos qu\'il n\'a jamais eu ; un vrai retour reste un retour', r == ['1true', '0true', '1false', '1true', '1true'], r)
+# several animals of storage go back at once, fetched one after the other: the first is given, the others are waited for, none is forgotten
+def back(late=True):
+    k = lupa.LuaRuntime(unpack_returned_tuples=True)
+    k.execute('''global = _G NOW, OUT, GIVEN, HERE, STORE, LOGS = 100, {}, {}, {}, { a = true, b = true, c = true }, {}
+now = function() return NOW end L = function(s) LOGS[#LOGS + 1] = s end send = function(s) OUT[#OUT + 1] = s end announce = function() end placingGuids = function() end
+placedGuids = function() local r = {} for g in pairs(HERE) do r[g] = true end return r end
+M = { sRole = "guest", sHostMode = "Sandbox" } PEND, BACK = { "a", "b", "c" }, true
+MPZ = { log = L, Exhibit = {}, Twin = { NotYet = function(t) for _, g in ipairs(t) do if not HERE[g] then return g end end end, Give = function(t) GIVEN[#GIVEN + 1] = table.concat(t, "+") return true end } }
+W = { animals = { CurrentLocationType_TradeCentre = 2, EntityIDToAnimalGUID = function(_, e) return e end, GetCurrentLocationType = function(_, e) return STORE[e] and 2 or 1 end }, animalsDataHelpers = { GetAllAnimalEntities = function() local r = {} for g in pairs(HERE) do r[#r + 1] = g end return r end }, park = { GetAndClearPendingSendToZooEntityIDs = function() return PEND, BACK end } }
+W.animals.IsAlive = function() return true end api = { world = { GetWorldAPIs = function() return W end } }
+''' + LS[LS.index('M.WatchReturn = function()'):LS.index('M.WatchArrivals = function()')] + LS[LS.index('local function animalsHere()'):LS.index('-- the host has the animals this guest brought and took')] + '''
+M.WatchReturn() W.park:GetAndClearPendingSendToZooEntityIDs() M.tArrivalWait = { t0 = NOW, tBefore = {} }
+function GO(n) for i = 1, n do NOW = NOW + 1 M.WatchArrivalWait() end end function OUTOF(g) STORE[g], HERE[g] = nil, true end''')
+    return k
+k = back(); k.execute('GO(13) OUTOF("b") GO(40) OUTOF("a") GO(5) OUTOF("c") GO(30)'); r = k.eval('table.concat(GIVEN, " ")')
+check('trois animaux renvoyes d\'un coup dans leur enclos, sortis l\'un apres l\'autre : tous partages, chacun une fois', r == 'b a c' and k.eval('M.tArrivalWait == nil and not M.bHandoffPending'), (r, k.eval('table.concat(LOGS, " / ")')))
+k = back(); k.execute('OUTOF("a") OUTOF("b") OUTOF("c") GO(5)'); r = k.eval('table.concat(GIVEN, " ")'); check('... tous la tout de suite : partages ensemble', r == 'a+b+c' and k.eval('M.tArrivalWait == nil'), r)
+k = back(); k.execute('OUTOF("b") GO(400)'); r = k.eval('table.concat(GIVEN, " ")'); check('... deux qu\'aucun soigneur ne peut ramener : l\'autre est partage, eux restent en reserve, le zoo n\'est pas envoye', r == 'b' and k.eval('M.tArrivalWait == nil and not M.bHandoffPending and OUT[#OUT] == "HANDOFF|PLACED"'), (r, k.eval('table.concat(OUT, " ")')))
 # ---- the same animal taken out of storage in several games (the host's zoo comes to each with what is in its storage)
 S = [game(1000, False), game(5000, True), game(8000, True)]; HAB = {0: 1900, 1: 5900, 2: 8900}; SAID = {}
 def put(i, g, hab=0, x=2, store=False):
@@ -299,8 +317,16 @@ S[0].execute('LIB.blind = true'); put(1, 'sh-3', 0); S[1].execute('MPZ.Twin.Give
 # the original is still in the host's storage, in no list of animals: it goes once the guest's stands for it (two PCs, 31/12/2026)
 STN = '(function() local n = 0 for _, a in pairs(AN) do if a.bStore then n = n + 1 end end return n end)()'
 for L in S: L.execute('STRICT = true')
-N = 4; put(0, 'sh-9', 0, 2, True); put(0, 'sh-other', 0, 2, True); b = S[0].eval(STN); take(1, 'sh-9', 1); same(); z = zoos()
-check('sorti par un invite : l\'original quitte la reserve de l\'hote, les autres y restent', one(z, 'sh-9', 1) and S[0].eval(STN) == b - 1 and not S[0].eval('STOPPED'), (z, b, S[0].eval(STN)))
+for L in S: L.execute('W.park = { GetNumberOfAnimalsInTradeCentre = function() return %s end } do local f = W.animals.AnimalGUIDToEntityID W.animals.AnimalGUIDToEntityID = function(a, g) ASKED = (ASKED or 0) + 1 if not g:match("^%%x+%%-%%x+%%-%%x+%%-%%x+%%-%%x+$") then STOPPED = true end return f(a, g) end end' % STN)
+G9 = 'f9567f89-83f3-4a27-96f9-b4fe15bbd46d'
+N = 4; put(0, G9, 0, 2, True); put(0, 'sh-other', 0, 2, True); b = S[0].eval(STN); take(1, G9, 1); same(); z = zoos()
+check('sorti par un invite : l\'original quitte la reserve de l\'hote, les autres y restent', one(z, G9, 1) and S[0].eval(STN) == b - 1 and not S[0].eval('STOPPED'), (z, b, S[0].eval(STN)))
+# the one that stood for it goes to storage in its turn, and the other guest takes out its own copy of the first
+S[0].execute('for e, a in pairs(AN) do if a.sName == "%s" then a.bStore, a.h = true, nil end end' % G9)
+for i in (1, 2): S[i].execute('for e, a in pairs(AN) do if a.sName == "%s" then AN[e] = nil end end' % G9)
+b = S[0].eval(STN); take(2, G9, 0); same(); z = zoos()
+check('range encore, puis sorti par l\'autre invite : un seul, plus rien de lui dans la reserve', one(z, G9, 0) and S[0].eval(STN) == b - 1, (z, b, S[0].eval(STN)))
+q = S[0].eval('ASKED'); N = 5; take(1, 'pas-un-numero', 0); same(); z = zoos(); check('un numero qui n\'en est pas un n\'est jamais donne au jeu', one(z, 'pas-un-numero', 0) and S[0].eval('ASKED') == q and not S[0].eval('STOPPED'), (z, q, S[0].eval('ASKED')))
 for L in S: L.execute('STRICT = nil')
 # an exchange given up after the host said "it is out already": the one this player took out stays, its zoo goes to the others
 n0 = S[1].eval('(function() local n = 0 for _, a in pairs(AN) do if not a.bStore then n = n + 1 end end return n end)()')
