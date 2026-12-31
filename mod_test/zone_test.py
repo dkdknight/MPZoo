@@ -16,7 +16,7 @@ dt, r = wait(2, "MPZ.Link.State()", 'session=true', 240, F); check('partie lance
 dt, r = wait(1, "MPZ.Link.State()", 'state=idle session=true', 120, F); F.pump(5)
 # 1. PC 2 builds a part, then makes a zone with it
 act(2, "sOp='PLACE',sName='FAC_Guest_Toilet',x=20,y=2.25,z=-380"); F.pump(6)
-p2 = int(val(2, 'MPZ.nLanPart')); hid = int(val(2, 'MPZ.Coop.tPeerId[%d]' % p2) or 0)
+p2 = int(val(2, 'MPZ.nLanPart')); hid = int(val(2, 'MPZ.Coop.IdsOf(1)[%d]' % p2) or 0)
 check('pose du PC 2 : l\'hote la connait', hid > 0, (p2, hid))
 fid = F.ids.get(hid); check('pose du PC 2 : le troisieme joueur l\'a recue', fid is not None, (hid, F.ids))
 lua(2, "local S=api.world.GetWorldAPIs().staff local id=S:CreatePatrolZone() S:SetPatrolZoneName(id,'Zone PC2') S:AddPlacementPartToPatrolZone(id,%d) MPZ.tZ=id return 'ok'" % p2, 4); F.pump(6)
