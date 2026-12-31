@@ -21,7 +21,7 @@ for role, word in (('"host"', 'send LOBBY|CLOSED|closed'), ('"guest"', 'send BYE
 L = game('nil'); L.eval('api.game.Quit()'); d = list(L.eval('DID').values()); check('quitter seul : aucun message', not any(x.startswith('send') for x in d) and d[-1] == 'GAME ', d)
 L = game('"host"'); L.execute('MPZ.N.send = function() error("x") end M.Stop = function() error("y") end MPZ.N.steamnet = nil'); check('quitter : un defaut du mod n\'empeche pas le jeu de se fermer', L.eval('api.game.Quit()') == 'bye' and L.eval('MPZ.bQuitting') is True)
 L.execute(quit_); L.execute('DID = {}'); L.eval('api.game.Quit()'); check('le mod charge deux fois : le jeu n\'est ferme qu\'une fois', [x for x in L.eval('DID').values() if x.startswith('GAME')] == ['GAME '], list(L.eval('DID').values()))
-L = lupa.LuaRuntime(); L.execute('NOW = 100 function now() return NOW end M = { tPeers = { { bHello = true, tHeard = 99 }, { tHeard = 99 } }, tAway = {}, tDry = 99 }'); L.execute(status)
+L = lupa.LuaRuntime(); L.execute('NOW = 100 function now() return NOW end M = { tPeers = { { bHello = true, tHeard = 99 }, { tHeard = 99 } }, tAway = {}, tNeed = {}, Loading = function() return false end, tDry = 99 }'); L.execute(status)
 st = lambda s='': (L.execute(s), L.eval('M.Status(1)'))[1]
 r = [st(), st('M.tAway[1] = true'), st('M.tWait = { true }'), st('M.tWait, M.tAway = nil, {} M.tPeers[1].tHeard = 80'), st('M.tDry = 90'), L.eval('M.Status(2)'), L.eval('M.Status(7)')]
 check('etats : joue, hub, charge (avant le hub), muet, pas juge quand rien n\'a ete lu, inconnu', r == ['p', 'h', 'l', 's', 'p', 's', 's'], r)

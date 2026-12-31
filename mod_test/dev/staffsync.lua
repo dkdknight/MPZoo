@@ -59,6 +59,15 @@ local function tag()
 end
 local sPrefix = MPZ.sCoopPeer and ("g" .. tag() .. "-") or "h"
 local function newKey() nHireSeq = nHireSeq + 1 return sPrefix .. nHireSeq end
+-- host: the staff whose name is not the one a game gives when it loads the zoo now
+M.KeysText = function()
+  local r = {}
+  for _, e in ipairs(S:GetAllStaffEntities() or {}) do
+    local id, sKey = try(function() return S:GetStaffID(e) end), M.tKeyOf[e]
+    if id ~= nil and sKey and sKey ~= "s" .. tostring(id) then r[#r + 1] = tostring(id) .. "=" .. sKey end
+  end
+  return table.concat(r, ";")
+end
 
 -- ---------------------------------------------------------------- values in a message
 local function enc(v)
@@ -197,6 +206,17 @@ A.CALL = function(a)
   local ok, err = apply(function() return prev(tApi[sApi], e, table.unpack(t, 1, n)) end)
   if not ok then return "ERROR|STAFF|CALL|" .. sFn .. "|" .. tostring(err) end
   return "OK|STAFF|CALL|" .. sFn .. "|" .. sKey
+end
+-- STAFF|KEYS|id=key;...   the host, to a guest that loads the zoo while the session goes on: the names given since it started
+A.KEYS = function(a)
+  if not MPZ.sCoopPeer then return "REFUSED|STAFF|KEYS|host" end
+  local t, n = {}, 0
+  for id, sKey in tostring(a[3]):gmatch("([^=;]+)=([^=;]+)") do
+    local e = M.tByKey["s" .. id]
+    if e then t[sKey] = e M.tByKey["s" .. id] = nil n = n + 1 else L("no staff " .. id .. " here for the host's " .. sKey) end
+  end
+  for sKey, e in pairs(t) do register(sKey, e) end   -- (all taken away first: a name may have belonged to another)
+  return "OK|STAFF|KEYS|" .. n
 end
 -- The host's staff as it is, to a guest whose own list differs (driftsync.lua):  STAFFQ -> STAFFA|key~type~x,y,z~name~gone~salary~training level;...
 -- A difference used to be put right by loading the whole zoo, which did not cure it: the same load again every two and a half minutes

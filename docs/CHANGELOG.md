@@ -2,6 +2,13 @@
 
 ## 0.5.15 - in progress
 
+- **Only the player who needs the zoo loads it, and the others play on.** Until now each load was one for every guest, with the game paused: somebody joining or coming back,
+  a guest's click on Resynchronise, one guest whose zoo was found different. The zoo goes to that guest alone now. The host's game and the others are not paused, and what they do
+  meanwhile is told to that guest once it is there.
+  - The game is still paused for everybody when it starts, and when a guest's zoo becomes everybody's.
+  - What a guest did and the host's game could not do (a change of the ground, for instance): that guest loads the host's zoo, and is told that this last action is lost.
+    Its zoo used to be handed over, and everybody loaded it.
+  - A load that fails is tried twice more, then the players are told. A guest that is in the hub gets the zoo when it is back.
 - **Fixed: the species and the subject chosen on an information board, and the reach of an education speaker, reach the other players.** They
   stayed in the game of the player who chose them.
 - **Career: an undo as a stage ends rarely loads the zoo again.** At the end of some stages (the first levels above all) the game forgets what can

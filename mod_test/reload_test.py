@@ -5,7 +5,7 @@ from lupa.lua53 import LuaRuntime
 HERE = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(HERE, 'dev', 'link.lua'), encoding='utf8').read()
 L = LuaRuntime(unpack_returned_tuples=True)
-part = src[src.index('M.Reload = function'):src.index('local function hostSync()')]
+part = src[src.index('M.Reload = function'):src.index('-- Only the player who needs the zoo loads it')]
 L.execute("""local global, pcall, string = _G, pcall, string
 M, LOG, T = {}, {}, 0 local function L(s) LOG[#LOG + 1] = s end local function now() return T end
 """ + part + " WHY = whyOf")
