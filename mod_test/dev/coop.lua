@@ -4762,6 +4762,34 @@ MPZ.Coop.Local = function(sMsg)
   end)
   return "queued"
 end
+-- On the way to the planet hub. A change of another player still being made while the zoo went into the background was finished in the wrong place:
+-- its preview stayed open in the zoo for ever, and from then on this game refused everything the others built (27/12/2026, a guest who left for the
+-- hub in the middle of another player's brush stroke). The game waits for its own tools to close before it shows the hub; it waits here for that
+-- change too, twenty seconds at most, and nothing new is begun (MPZ.nGoing). The same for the way to the main menu and for a zoo that is saved first.
+HD.nGoMost = 20
+HD.away = function() return MPZ.bFrozen == true or MPZ.Link ~= nil and MPZ.Link.InHub ~= nil and MPZ.Link.InHub() == true end
+HD.hookGoing = function()
+  local SA = require("Windows.SaveAgent")
+  local prev = SA.WaitForEditorsToClose
+  if type(prev) ~= "function" then L("the way to the hub is not found: a change being made then is stopped instead") return end
+  local fn = function(self, ...)
+    local r = prev(self, ...)
+    if bStop or not (MPZ.Link and MPZ.Link.sRole) then return r end
+    MPZ.nGoing = api.time.GetTotalTimeUnscaled()
+    local t0, nStill = MPZ.nGoing, 0
+    while not bStop and nStill < 3 and api.time.GetTotalTimeUnscaled() - t0 < HD.nGoMost do
+      nStill = (MPZ.Coop.bBusy or HD.tBat or api.undo.IsBusy() or tUndoPrev.IsPreviewingChangeList()) and 0 or nStill + 1
+      MPZ.nGoing = api.time.GetTotalTimeUnscaled()
+      coroutine.yield()
+    end
+    if nStill < 3 then L("a change is still being made after " .. HD.nGoMost .. " s: the zoo goes into the background all the same")
+    elseif MPZ.nGoing - t0 > 0.5 then L(string.format("the hub waited %.1f s for a change being made", MPZ.nGoing - t0)) end
+    return r
+  end
+  rawset(SA, "WaitForEditorsToClose", fn)
+  HD.unhookGoing = function() if rawget(SA, "WaitForEditorsToClose") == fn then rawset(SA, "WaitForEditorsToClose", prev) end MPZ.nGoing = nil end
+end
+do local ok, err = pcall(HD.hookGoing) if not ok then L("the way to the hub: " .. tostring(err)) end end
 -- never start an undo/redo while the undo system is busy: doing so crashed the game (20/12/2026)
 local function idle() return not api.undo.IsBusy() and not api.undo.IsPreviewingChangeList() end
 -- TRAINS|N or S|ride|how many, or how fast
@@ -5192,11 +5220,14 @@ HD.atTools(function()
     if MPZ.nTicks % 60 == 0 then lateFlush() end
     if co ~= coSeen then coSeen = co MPZ.Coop.tAct = co and api.time.GetTotalTimeUnscaled() or nil end   -- (since when: link.lua)
     if co then bFresh = false end   -- (an action of several frames is running: what is read after it has waited)
+    local bAway = HD.away ~= nil and HD.away()
+    if MPZ.nGoing and (bAway or api.time.GetTotalTimeUnscaled() - MPZ.nGoing > 5) then MPZ.nGoing = nil end   -- (it is there, or did not go after all)
     -- everything that arrived is applied in this frame, in order, up to an action that needs several frames: with one message
     -- per frame, a slow PC (15 frames a second), or a host with many guests, fell further and further behind the others
-    for _ = 1, 60 do
+    -- (a change begun before the zoo went into the background goes on once it is back: finished there, its preview never ended)
+    for _ = 1, bAway and co and 0 or 60 do
       local bGot = co ~= nil
-      local bHoldNow = bLink and (MPZ.Link.bHold or MPZ.Link.bQuiet)   -- (bQuiet: the host's zoo is being saved while the game goes on)
+      local bHoldNow = bLink and (MPZ.Link.bHold or MPZ.Link.bQuiet or MPZ.nGoing ~= nil or bAway)   -- (bQuiet: the host's zoo is being saved while the game goes on)
       if bLink and MPZ.Link.bQuiet and not co and not HD.tBat then
         if HD.tHeld then HD.held() end
         MPZ.Link.bRested = HD.nLater == 0
@@ -5382,6 +5413,7 @@ MPZ.Coop.Uninstall = function()
   if HD.fnBack then pcall(HD.fnBack) end   -- (the style lent to the path tool for the change of another player)
   bStop = true
   if HD.unhookTools then pcall(HD.unhookTools) end
+  if HD.unhookGoing then pcall(HD.unhookGoing) end
   -- (for the session that follows, or for link.lua before a load: the open tool's preview, by both its names)
   if tLoc and tLoc.bLost and tLoc.ptReal and (not tLoc.wtPrev or tUndoPrev.IsOperationComplete(tLoc.wtPrev)) then   -- (its tool is closed: nobody else will)
     HD.cancel(tLoc.ptReal)
