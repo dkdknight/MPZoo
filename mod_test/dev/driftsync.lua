@@ -216,6 +216,14 @@ MPZ.Coop.H.DRIFTA = function(a)
   local tHost, nHost = {}, 0
   for g in (a[2] or ""):gmatch("[^,]+") do tHost[g] = true nHost = nHost + 1 end
   local mine, tExtra, nMissing = guids(), {}, 0
+  -- (on its way to storage, in one list and not yet out of the other: looked at again at the next comparison)
+  local fStored = MPZ.AnimalSync and MPZ.AnimalSync.JustStored
+  if fStored then
+    local nOn = 0
+    for g in pairs(tHost) do if not mine[g] and fStored(g) then tHost[g] = nil nOn = nOn + 1 end end
+    for g in pairs(mine) do if not tHost[g] and fStored(g) then mine[g] = nil nOn = nOn + 1 end end
+    if nOn > 0 then L(nOn .. " animal(s) on their way to storage, left alone") M.tBad.animals = 0 end
+  end
   for g, id in pairs(mine) do if not tHost[g] then tExtra[#tExtra + 1] = { g, id } end end
   for g in pairs(tHost) do if not mine[g] then nMissing = nMissing + 1 end end
   L("animal lists: host " .. nHost .. ", only here " .. #tExtra .. ", missing here " .. nMissing)

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.15 - in progress
+## 0.5.15 - only the player who needs the zoo loads it
 
 Most of this version was written by [GMoon777](https://github.com/GMoon777) (pull requests 10 to 19).
 
@@ -37,6 +37,8 @@ Most of this version was written by [GMoon777](https://github.com/GMoon777) (pul
 - **Animals brought from the planet hub are shared one by one in more cases**, instead of the whole zoo being sent: those placed more than five minutes after the hub,
   those placed while the game is paused, and those that go back by themselves from storage to their habitat, one or several.
   After such a return, the game itself did not let you place the next animal you bought; the mod puts that right.
+- **Fixed: an animal just sent to storage could be lost in another player's game.** The players' lists of animals are compared now and then; one that was on its way to storage at that
+  moment looked like an animal that was gone, and that game took it away.
 - **A path that another player's game refused, when somebody had built meanwhile, rarely sends the zoo now**: that place is put right in the background.
 - **Paths, ground and lakes that differ in one player's zoo are put right in the background**, piece by piece, from the host's. Once nobody has
   built for a few seconds, the host asks each player whether the places that were built on look the same there, and gives again only what is

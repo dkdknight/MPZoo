@@ -47,6 +47,11 @@ local tCalls = {
     SetAnimalGUIDForNextMemorial = "m", ClearNextMemorialAnimal = "c" },
   exhibits = { SetAnimalIDForNextMemorial = "m", AttemptToSendToTradeCentre = "g", ReleaseAnimalIntoWild = "g", SellAnimalFromExhibit = "x", SellAnimalFromTradeCentre = "g" },   -- "x": the entity of an exhibit animal
 }
+-- An animal that goes into storage leaves the list of animals of each game at its own moment, some seconds apart. For that long it is neither one
+-- too many nor one that is missing (driftsync.lua): a guest's copy, just stored, was taken away for good (seen on 31/12/2026).
+M.tStored = {}
+local function storing(g) M.tStored[tostring(g)] = api.time.GetTotalTimeUnscaled() end
+M.JustStored = function(g) local t = M.tStored[g] return t ~= nil and api.time.GetTotalTimeUnscaled() - t < 60 end
 local tWatch = { animals = { "RemoveAnimal" }, exhibits = {} }
 local function wrap(sApi, sFn, fnAfter, bBefore)
   local o = tApi[sApi]
@@ -79,6 +84,7 @@ for sApi, t in pairs(tCalls) do
       if sKind == "c" then g = "-" end
       if g ~= nil and tostring(g) == "" then g = nil end   -- (no animal at all)
       if g == nil then M.nNotSent = M.nNotSent + 1 L("NOT SENT " .. sFn .. ": no guid for " .. tostring(x)) return nil end
+      if sApi == "animals" and sFn == "AttemptToSendToTradeCentre" then storing(g) end
       local a = {}
       for i = 1, n - 1 do
         local v = select(i, ...)
@@ -205,6 +211,7 @@ MPZ.Coop.H.ANIMAL = function(a)
     local okC, bMine = pcall(A.ClaimBoxing, A, x)
     if (sFn == "BoxAnimal" or sFn == "UnboxAnimal") and not (okC and bMine) then return "REFUSED|ANIMAL|" .. sFn .. "|taken by another player" end
   end
+  if sApi == "animals" and sFn == "AttemptToSendToTradeCentre" then storing(sGuid) end
   bApply = true
   local ok, r = pcall(prev, tApi[sApi], x, table.unpack(t, 1, n))
   bApply = false

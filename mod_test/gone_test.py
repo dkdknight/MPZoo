@@ -42,6 +42,24 @@ D.execute(code)
 def drift(): return D.eval('function() return MPZ.Coop.H.DRIFTA({ "DRIFTA", "g1", "g2" }) end')()
 for _ in range(6): drift()
 k = list(D.eval('KILLED').values()); check('an animal this game does not count as dead: not made to die for ever', k and set(k) == {2} and len(k) <= 2, k); check('... and no zoo asked for', D.eval('ASKED') == 0)
+# an animal that goes into storage: out of the list of one game some seconds before the other's (the real lines of both files)
+def storing(host, live, stored, after):
+    S = lupa.LuaRuntime(unpack_returned_tuples=True)
+    S.execute('''NOW, GONE, WANT, ASKED = 100, {}, {}, 0 M = { tBad = { animals = 2 }, bAuto = true } L = function() end guidOf = function(id) return "g" .. id end
+    api = { time = { GetTotalTimeUnscaled = function() return NOW end } }
+    A = { GetDeadAnimalGUIDsForUI = function() return {} end, RemoveAnimal = function(_, id) GONE[#GONE + 1] = id end } ask = function() ASKED = ASKED + 1 end
+    W = { animalsDataHelpers = { GetAllAnimalEntities = function() return LIVE end } }
+    MPZ = { sCoopPeer = "host", Coop = { H = {} }, AnimalSync = {}, Twin = { Ask = function(h, m) for g in pairs(h) do if not m[g] then WANT[#WANT + 1] = g end end return 0 end } }''')
+    S.execute('do local M = MPZ.AnimalSync ' + cut(read('animalsync.lua'), 'M.tStored = {}', 'M.JustStored = function(g)') + read('animalsync.lua').split('M.JustStored = function(g)')[1].split('\n')[0] + ' STORE = storing end')
+    S.execute(code); S.globals().LIVE = S.table_from(live)
+    if stored: S.globals().STORE(stored)
+    S.execute('NOW = NOW + %d' % after); S.globals().HOST = host; S.execute('MPZ.Coop.H.DRIFTA({ "DRIFTA", HOST, "" })')
+    return sorted(S.eval('GONE').values()), sorted(S.eval('WANT').values()), S.eval('ASKED'), S.eval('M.tBad.animals')
+check('an animal just stored, still in the list of this game alone: not taken away', storing('g1', [1, 2], 'g2', 3) == ([], [], 0, 0), storing('g1', [1, 2], 'g2', 3))
+check('... still in the list of the host alone: not made a second time', storing('g1,g2', [1], 'g2', 3) == ([], [], 0, 0), storing('g1,g2', [1], 'g2', 3))
+check('... another one that is gone meanwhile goes here, one that is missing is made', storing('g1,g4', [1, 2, 3], 'g2', 3)[:2] == ([3], ['g4']), storing('g1,g4', [1, 2, 3], 'g2', 3))
+check('... a minute later: looked at as any other', storing('g1', [1, 2], 'g2', 61)[0] == [2] and storing('g1,g2', [1], 'g2', 61)[1] == ['g2'])
+check('... both ways of storing one are noted, the player\'s own and another\'s', read('animalsync.lua').count('"AttemptToSendToTradeCentre" then storing(') == 2)
 # the host's list of animals is waited for behind a long queue: no zoo asked for meanwhile
 Q = lupa.LuaRuntime(unpack_returned_tuples=True)
 Q.execute('''NOW, SENT, ASKED = 100, {}, 0 L = function() end activity = function() return 1 end ask = function() ASKED = ASKED + 1 end
