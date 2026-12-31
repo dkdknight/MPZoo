@@ -1919,6 +1919,7 @@ rawset(undo, "PreviewChangeList", function(cl, ...)
   if HD.partGone(cl) then HD.bPutDown = true return nil, nil end   -- (taken away while the tool waited to ask: the pump closes it)
   HD.tLast = HD.tLast or setmetatable({}, { __mode = "v" })
   HD.tLast[1] = cl
+  HD.tLast[2] = HD.mode()   -- (which tool showed it)
   local wt, pt = prevPreview(cl, ...)
   if pt ~= nil then
     tLoc = { cl = cl, ptReal = pt, ptTool = pt, wtPrev = wt }
@@ -2050,7 +2051,7 @@ HD.trackWatch = function()   -- every frame: an editor that has stopped is close
   end
   if not bDead then HD.nTrackDead = nil return end
   HD.nTrackDead = (HD.nTrackDead or 0) + 1
-  if HD.nTrackDead % 300 ~= 20 then return end   -- (it may be closing on its own; and once more every few seconds, should it stay)
+  if HD.nTrackDead % 300 ~= 20 or HD.nTrackDead > 1300 then return end   -- (it may be closing on its own; and once more every few seconds, five times, should it stay)
   local ok, err = pcall(function() BU.SetNewMode("Select") end)
   L("track editor: it has stopped, it is closed -> " .. tostring(ok) .. (ok and "" or " " .. tostring(err)))
   if HD.nTrackDead == 20 and MPZ.Lobby and MPZ.Lobby.Announce then
@@ -2148,7 +2149,7 @@ local function release()
   -- (between two previews of a tool, the last one it showed tells what it holds)
   if not (sl and (sl.ptReal or sl.bDropped)) then
     local nGone
-    if sl then nGone = HD.partGone(sl.cl) elseif HD.tLast then nGone = HD.partGone(HD.tLast[1]) end
+    if sl then nGone = HD.partGone(sl.cl) elseif HD.tLast and HD.tLast[2] == HD.mode() then nGone = HD.partGone(HD.tLast[1]) end   -- (the tool that showed it was closed: another one is not to be put down for it)
     if nGone then HD.putDown(sl, nGone) end
   end
   if sl and not sl.ptReal and not sl.bDropped and not sl.cl then
@@ -5677,12 +5678,23 @@ HD.hookGoing = function()
   local fn = function(self, ...)
     local r = prev(self, ...)
     if bStop or not (MPZ.Link and MPZ.Link.sRole) then return r end
-    MPZ.nGoing = api.time.GetTotalTimeUnscaled()
-    local t0, nStill = MPZ.nGoing, 0
-    while not bStop and nStill < 3 and api.time.GetTotalTimeUnscaled() - t0 < HD.nGoMost do
-      nStill = (MPZ.Coop.bBusy or HD.tBat or api.undo.IsBusy() or tUndoPrev.IsPreviewingChangeList()) and 0 or nStill + 1
-      MPZ.nGoing = api.time.GetTotalTimeUnscaled()
+    local now = api.time.GetTotalTimeUnscaled
+    MPZ.nGoing = now()
+    local t0, nStill, bAgain = MPZ.nGoing, 0, false
+    -- (this runs in the loop of the game's own screen: an error in it would leave this player without the hub, and without the screen)
+    local function still()
+      local ok, b = pcall(function() return MPZ.Coop.bBusy or HD.tBat or HD.nLater > 0 or MPZ.Link and MPZ.Link.bQuiet or api.undo.IsBusy() or tUndoPrev.IsPreviewingChangeList() end)
+      if not ok then L("the way to the hub: " .. tostring(b)) return nil end
+      return not b
+    end
+    while not bStop and nStill < 3 and now() - t0 < HD.nGoMost do
+      local b = still()
+      if b == nil then break end
+      nStill = b and nStill + 1 or 0
+      MPZ.nGoing = now()
       coroutine.yield()
+      -- (the wait was long enough to open a tool again)
+      if nStill == 3 and not bAgain and now() - t0 > 0.5 then bAgain, nStill = true, 0 r = prev(self, ...) end
     end
     if nStill < 3 then L("a change is still being made after " .. HD.nGoMost .. " s: the zoo goes into the background all the same")
     elseif MPZ.nGoing - t0 > 0.5 then L(string.format("the hub waited %.1f s for a change being made", MPZ.nGoing - t0)) end

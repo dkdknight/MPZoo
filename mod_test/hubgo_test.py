@@ -27,4 +27,11 @@ check('the way to the hub did wait for a change being made', max(waits) > 6, wai
 def stuck(G, frames):   # a change that never ends
     G[1].execute('api.undo.IsBusy = function() return true end goHub(50)'); frames(700); stuck.wait = G[1].globals().NWAIT; stuck.away = G[1].globals().MPZ.LOG
 s = stuck; R.run(1, s); check('a change that never ends: the hub opens after twenty seconds all the same (%s frames)' % s.wait, s.wait and 390 < s.wait < 420, s.wait)
+def broken(G, frames):   # an error while it waits: the hub opens at once, the game's own screen goes on
+    G[1].execute('api.undo.IsBusy = function() error("x") end goHub(50)'); frames(120); broken.wait = G[1].globals().NWAIT
+s = broken; R.run(1, s); check('an error while it waits: the hub opens (%s frames)' % s.wait, s.wait and s.wait < 20, s.wait)
+def reopened(G, frames):   # a tool opened again during a long wait is closed before the zoo goes
+    G[1].execute('NCLOSE = 0 local c = closeAll closeAll = function() NCLOSE = NCLOSE + 1 return c() end LONG = nFrame + 60 local b = api.undo.IsBusy api.undo.IsBusy = function() return nFrame < LONG or b() end goHub(50)'); frames(300)
+    reopened.wait, reopened.n = G[1].globals().NWAIT, G[1].globals().NCLOSE
+s = reopened; R.run(1, s); check('after a long wait the tools are closed once more', s.n == 2 and s.wait and s.wait < 200, (s.n, s.wait))
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)
