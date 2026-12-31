@@ -156,7 +156,10 @@ for _ in range(4):   # (the host's numbers move: read again until what it sent h
     if a == b: break
     time.sleep(3)
 check('reputation, note et cible de visiteurs identiques', a == b and 'rep=' in a, '%s / %s' % (a, b))
-a, b = both("api.world.GetWorldAPIs().guests:GetNumGuests()")
+for _ in range(4):   # (the two games are not read at the same instant, and visitors come and go)
+    a, b = both("api.world.GetWorldAPIs().guests:GetNumGuests()")
+    if a.isdigit() and b.isdigit() and abs(int(a) - int(b)) <= 0.10 * max(int(a), 1): break
+    time.sleep(5)
 try: check('nombre de visiteurs proche (a 10 % pres)', abs(float(a) - float(b)) <= 0.10 * max(float(a), 1), '%s / %s' % (a, b))
 except ValueError: check('nombre de visiteurs', False, '%s / %s' % (a, b))
 # 6. end state

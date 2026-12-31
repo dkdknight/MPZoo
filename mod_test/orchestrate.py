@@ -171,6 +171,7 @@ TESTS = {
     'arrivals':  T(['arrivals_test.py', '1'], 'session', 10, True, what='a whole market page of animals at once'),
     'transport': T(['transport_test.py', '3'], 'session', 20, True, what='a zoo sent during a transport'),
     'money':     T(['money_test.py'], 'session', 20, what='shared money'),
+    'benches':   T(['benches_test.py'], 'session', 25, what='the three benches of the release, one after the other in the same session, with the logs of both games'),
     'bench1':    T(['autotest.py'], 'session', 12, what='the first bench of the release: parts, clock, money, staff, settings'),
     'life4':     T(['long_test.py', '28', '12', '7', 'life', 'far', 'paths'], 'menu', 42, what='the same, mostly paths over ground that is raised and dug: a path one game accepts and the other refuses'),
     'life3':     T(['long_test.py', '28', '11', '7', 'life', 'far'], 'menu', 42, what='the same between two distant players: an answer takes 175 ms, the line is slow, twice as many events'),

@@ -26,7 +26,8 @@ for pc, z in ((1, -380), (2, -470)):
     check('annuler depuis PC%d : l\'objet disparait des deux cotes' % pc, r == 'done' and a == b == n0, '%s  PC1 %s PC2 %s (depart %s)' % (r, a, b, n0))
     r = undo(pc, 'Redo'); a, b = both(PARTS)
     check('retablir depuis PC%d : l\'objet revient des deux cotes' % pc, r == 'done' and a == b == placed, '%s  PC1 %s PC2 %s' % (r, a, b))
-    r = undo(pc, 'Undo'); same_parts('annuler a nouveau depuis PC%d' % pc)
+    r = undo(pc, 'Undo'); a, b = both(PARTS)
+    check('annuler a nouveau depuis PC%d : l\'objet disparait des deux cotes' % pc, r == 'done' and a == b == n0, '%s  PC1 %s PC2 %s (depart %s)' % (r, a, b, n0))
 # 2. barriers: two posts then a panel between them, built on PC1 as the barrier tool does
 # PC1 names the new barrier pieces -1,-2,-3 (the test's own names), PC2 knows them by PC1's entity ids
 BAR = "(function() local hb,m,n=api.world.GetWorldAPIs().habitatboundary,MPZ.Coop.tBoundaryMap,0 for _,id in ipairs({%s}) do if m[id] and hb:GetBoundaryObjectFromEntity(m[id]) then n=n+1 end end return n end)()"

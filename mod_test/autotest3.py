@@ -26,6 +26,8 @@ def same(name, expr, tries=4):
     check(name, a == b and a not in ('', 'nil') and 'error' not in a.lower(), '%s / %s' % (a[:70], b[:70])); return a
 t0 = time.time()
 n0, s = syncs(2); check('lien etabli', n0 >= 1 and 'session=true' in s, s)
+# (the session of the host goes on through a load of the guest: what the tests before this one had refused on purpose is still counted)
+s0 = both(STATS)
 # 1. resync asked on the host
 lua(1, "return MPZ.Link.Resync()", 3)
 dt, s = wait_sync(n0); check('resynchronisation demandee par l\'hote', dt is not None, ('%.0f s' % dt) if dt else s)
@@ -104,6 +106,6 @@ time.sleep(3); same('animaux : listes identiques', "MPZ.AnimalSync.List()")
 time.sleep(15)
 a, b = both("string.format('%.3f', MPZ.SimSync.nErr)"); check('horloge resynchronisee (< 1 s)', b not in ('', 'nil') and abs(float(b)) < 1, b)
 same('reputation identique', "MPZ.RatingSync.Read()")
-a, b = both(STATS); check('aucune erreur de protocole', a.split('/')[1] == '0' and b.split('/')[1] == '0', 'refus/erreurs PC1 %s PC2 %s' % (a, b))
+a, b = both(STATS); check('aucune erreur de protocole', all(int(y.split('/')[1]) <= int(x.split('/')[1]) for x, y in zip(s0, (a, b))), 'ok/refus/erreurs PC1 %s -> %s  PC2 %s -> %s' % (s0[0], a, s0[1], b))
 check('les deux jeux repondent', alive(1) and alive(2))
 summary(t0)
