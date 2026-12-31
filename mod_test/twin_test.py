@@ -86,6 +86,10 @@ def run(n=30):
     for _ in range(n): H.execute('TICK(5)'); G.execute('TICK(5)'); pump()
 def named(L): return sorted(L.eval('(function() local r = {} for e, x in pairs(AN) do if not x.bDead then r[#r + 1] = MPZ.GuidOf(e) end end return table.concat(r, " ") end)()').split())
 GENES = '0123' * 18
+TWOHAB = '''local h1, h2 = %d, %d W.habitat.GetHabitats = function() return { h1, h2 } end
+MPZ.SetSync.Key = function(h) return h == h1 and "1.00,2.00,3.00#10.1" or h == h2 and "4.00,2.00,3.00#10.1" or nil end MPZ.SetSync.Find = function(s) return s == "1.00,2.00,3.00#10.1" and h1 or s == "4.00,2.00,3.00#10.1" and h2 or nil end
+W.facilities.CreateAnimalInHabitatAtTransform = function(_, h, nG, nAdult, sSpecies, v) MADE = (MADE or 0) + 1
+  return { nEntityID = ADD({ sSpecies = sSpecies, nG = nG, bAdult = nAdult == 1, h = h, x = v.x, y = v.y, z = v.z, col = 0.111, pat = 0.222, sName = "new", sGenes = ("1"):rep(72), nAge = 5 }), completionToken = { 0 } } end'''
 for L in (H, G): L.execute('ADD({ g = "old-1", sSpecies = "Lion", nG = 0, bAdult = true, h = %d, x = 5, y = 1, z = 5, col = 0.5, pat = 0.25, sName = "Leo", sGenes = "%s", nAge = 9000 })' % (1900 if L is H else 5900, GENES))
 G.execute('ASK = {} MPZ.Link = { sRole = "guest", Resync = function(s) ASK[#ASK + 1] = s end }')
 def birth(g, **k): H.execute('BABY = ADD({ g = "%s", sSpecies = "Lion", nG = 1, bAdult = false, h = 1900, x = 7, y = 1.5, z = 8, col = 0.968855679, pat = 0.710686743, sName = "Cub, one", sGenes = "%s", nAge = 60, sTail = "0102030405060708090a0b0c" })' % (g, GENES[::-1]))
@@ -161,7 +165,7 @@ KEPT = [x for x in KEPT if x.startswith('NEW')]; check('... l\'hote au hub : l\'
 for x in KEPT: r = H.eval('GIVE')(x)
 pump(); run(30); check('... de retour, l\'hote fabrique puis retire : rien n\'est paye deux fois, aucun animal en trop', st() == (1, 4, 700, 43) and len(named(H)) == nH, (st(), named(H)))
 clean(); PL = H.execute('PLACING = false'); n = H.eval('MADE'); bring(['g1']); run(40); check('un invite dont ce n\'est pas le tour ne fait rien fabriquer', H.eval('MADE') == n and st() == (1, 5, 700, 43), st()); H.execute('PLACING = true')
-clean(); G.execute('BR = {} for e, x in pairs(AN) do BR[1] = MPZ.GuidOf(e) end'); H.execute('TW = MPZ.Twin.tMade'); n = H.eval('MADE'); G.eval('MPZ.Twin.Give(BR, -1, 0)'); run(40); check('un animal que l\'hote a deja n\'est pas fabrique une deuxieme fois', H.eval('MADE') == n and st() == (1, 6, 700, 43), (n, H.eval('MADE'), st()))
+clean(); G.execute('BR = {} for e, x in pairs(AN) do BR[1] = MPZ.GuidOf(e) end'); H.execute('TW = MPZ.Twin.tMade'); n = H.eval('MADE'); G.eval('MPZ.Twin.Give(BR, -1, 0)'); run(40); check('un animal que l\'hote a deja n\'est pas fabrique une deuxieme fois', H.eval('MADE') == n and st() == (2, 5, 699, 43), (n, H.eval('MADE'), st()))
 check('un animal qui n\'est pas dans un habitat : pas par ce chemin', G.eval('MPZ.Twin.Give({ "unknown" }, 0, 0)') is False)
 n = len(named(H)); r = H.eval('GIVE')('DRIFTA||'); check('un invite ne peut pas faire enlever les animaux de l\'hote', len(named(H)) == n and n > 0 and 'REFUSED' in str(r), (r, n))
 n = H.eval('MADE'); X = 'x-%d~1.00,2.00,3.00#10.1~0~1~Boar~1,2,3~0.5~0.5~n'; H.eval('GIVE')('NEWA|77|1|1|0|0|%s|%s' % (';'.join(X % i for i in range(300)), ';'.join('x-%d~%s~5~%s' % (i, GENES, '00' * 12) for i in range(300)))); check('trois cents animaux dans un message : refuse, et rien ne reste', len(named(H)) == nH, len(named(H)))
@@ -234,5 +238,54 @@ H.execute('PLACING = true NREST = 1'); ok = bringx(('Frog', 0), ('Frog', 0)); ru
 G.execute('BAD = MPZ.Exhibit.Read("x~k~Ants~1~0~")'); H.execute('PLACING, NREST = true, nil'); r = H.eval('(function() local n = 0 for _ in pairs(EX) do n = n + 1 end return n end)()'); G.execute('EX = {} EXADD("Ants", 1, "Faux", 0, "br-x")'); G.eval('MPZ.Twin.Give({ "br-x" }, -200, -9)'); run(60)
 check('... une fourmi annoncee femelle (message fabrique) : jamais donnee au jeu', H.eval('(function() local n = 0 for _ in pairs(EX) do n = n + 1 end return n end)()') == r, r)
 check('aucun animal inconnu n\'est jamais demande au jeu', not H.eval('STOPPED') and not G.eval('STOPPED'))
+# ---- the same animal taken out of storage in several games (the host's zoo comes to each with what is in its storage)
+S = [game(1000, False), game(5000, True), game(8000, True)]; HAB = {0: 1900, 1: 5900, 2: 8900}; SAID = {}
+def put(i, g, hab=0, x=2, store=False):
+    S[i].execute('for e, a in pairs(AN) do if a.g == "%s" then AN[e] = nil end end LAST = ADD({ g = "%s", sSpecies = "Boar", nG = 0, bAdult = true, h = %d, x = %d, y = 0, z = 3, col = 0.3, pat = 0.6, sName = "%s", sGenes = "%s", nAge = 7200, sTail = "0102030405060708090a0b0c" })' % (g, g, HAB[i] + hab, x, g, GENES))
+    if store: S[i].execute('AN[LAST].bStore, AN[LAST].h = true, nil')
+for i, L in enumerate(S):
+    L.execute(TWOHAB % (HAB[i], HAB[i] + 1))
+    L.execute('SAID = 0 CASH, CC = 1000, 50 W.money = { GetCash = function() return CASH end, SetCash = function(_, v) CASH = v end, GetConservationCredits = function() return CC end, SetConservationCredits = function(_, v) CC = v end } MPZ.Lobby = { Announce = function() SAID = SAID + 1 end }')
+    L.execute('MPZ.Link = { IsPlacing = function() return true end }' if i == 0 else 'GAVE, BACK, ASK = 0, 0, 0 MPZ.Link = { sRole = "guest", Resync = function() ASK = ASK + 1 end, GiveDone = function() GAVE = GAVE + 1 end, GiveFailed = function() BACK = BACK + 1 end }')
+def pump3():
+    for _ in range(20):
+        moved = False
+        for i in (0, 1, 2):
+            out = list(S[i].eval('OUT').values()); S[i].execute('OUT = {}')
+            for s in out:
+                if s.startswith('DRIFT|'): continue
+                for j in ((0,) if i else (1, 2)):
+                    if i == 0 and s.startswith('NEW') and s.split('|')[1] not in IDS.get(j, ()): continue
+                    if s.startswith('NEWA|'): IDS.setdefault(i, set()).add(s.split('|')[1])
+                    moved = True; S[j].execute('MPZ.Coop.From = function() return %d end' % i); r = S[j].eval('GIVE')(s)
+                    if r and not r.startswith('OK|'): S[j].eval('function(s) OUT[#OUT + 1] = s end')(r)
+        if not moved: return
+def go(n=60):
+    for _ in range(n):
+        for L in S: L.execute('TICK(5)')
+        pump3()
+def same():   # the lists are compared, twice
+    for _ in range(2):
+        S[0].execute('MPZ.Twin.OneEach()')
+        for i in (1, 2): S[i].execute('OUT[#OUT + 1] = "DRIFTQ"'); pump3()
+        go(12)
+WHERE = '(function() local r = {} for e, a in pairs(AN) do if not a.bStore then r[#r + 1] = a.sName .. "@" .. (a.h %% 100) .. "=" .. MPZ.GuidOf(e) end end table.sort(r) return table.concat(r, " ") end)()'.replace('%%', '%')
+def zoos(): return [L.eval(WHERE) for L in S]
+def take(i, g, hab=0, cash=0): put(i, g, hab); ok = S[i].eval('MPZ.Twin.Give({ "%s" }, %d, 0)' % (g, cash)); go(); return ok
+IDS = {}
+def one(z, name, hab): return len(set(z)) == 1 and len(z[0].split()) == N and z[0].count(name + '@%d=' % hab) == 1
+N = 1; take(1, 'sh-1'); same(); z = zoos(); check('un invite sort un animal de la reserve : un seul, dans les trois zoos', one(z, 'sh-1', 0), z)
+take(2, 'sh-1', 1); same(); z = zoos(); check('... l\'autre invite sort le meme, pour un autre enclos : toujours un seul, la ou il etait', one(z, 'sh-1', 0), z)
+check('... ce joueur en est averti, aucun zoo n\'est donne ni demande', S[2].eval('SAID') == 1 and S[1].eval('SAID') == 0 and [S[i].eval('BACK + ASK') for i in (1, 2)] == [0, 0], [S[i].eval('SAID .. " " .. BACK .. " " .. ASK') for i in (1, 2)])
+put(1, 'sh-1'); S[1].execute('for g in pairs(MPZ.Twin.tName) do MPZ.Twin.tName[g] = nil end'); S[1].execute('MPZ.Twin.Give({ "sh-1" }, 0, 0)'); go(); same(); z = zoos()
+check('... le premier a recharge et le sort encore : toujours un seul', one(z, 'sh-1', 0), z)
+put(0, 'sh-1', 1); same(); z = zoos(); check('... l\'hote le sort lui-meme : le sien reste, partout au meme endroit', one(z, 'sh-1', 1) and z[0].endswith('=sh-1'), z)
+take(2, 'sh-1', 0); same(); z = zoos(); check('... et un invite encore apres : un seul', one(z, 'sh-1', 1), z)
+N = 2; put(0, 'sh-2', 1); n = S[0].eval('CASH'); put(1, 'sh-2', 0); put(1, 'new-1', 0); S[1].execute('MPZ.Twin.Give({ "sh-2", "new-1" }, -300, 0)'); go(); same(); z = zoos()
+N = 3; check('sorti chez l\'hote un instant avant, avec un animal achete : l\'achat est fait et paye, l\'autre n\'est pas double', one(z, 'sh-2', 1) and z[0].count('new-1@') == 1 and S[0].eval('CASH') == n - 300 and S[1].eval('BACK') == 0, (z, S[0].eval('CASH'), n))
+S[0].execute('for e, a in pairs(AN) do if a.sName == "new-1" then a.bStore, a.h = true, nil end end'); S[1].execute('for e, a in pairs(AN) do if a.sName == "new-1" then AN[e] = nil end end'); S[2].execute('for e, a in pairs(AN) do if a.sName == "new-1" then AN[e] = nil end end')
+take(1, 'new-1', 1); same(); z = zoos(); check('remis en reserve chez l\'hote, puis sorti par un invite : il est la, une fois', one(z, 'new-1', 1), z)
+S[0].execute('LIB.blind = true'); put(1, 'sh-3', 0); S[1].execute('MPZ.Twin.Give({ "sh-3" }, 0, 0)'); go(200); S[0].execute('LIB.blind = nil'); k = S[0].eval('MPZ.Link.tOut["sh-3"] == nil'); check('... un echange qui echoue ne laisse rien derriere lui', k and 'sh-3' not in S[0].eval(WHERE) and S[1].eval('BACK') == 1, (k, S[1].eval('BACK')))
+check('... sans jamais rien demander d\'inconnu au jeu', not any(L.eval('STOPPED') for L in S))
 G.execute('MPZ.Twin.Uninstall()'); check('la session finie, plus aucun de ces messages n\'est ecoute', G.eval('MPZ.Coop.H.TWINA') is None)
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)

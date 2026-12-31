@@ -84,6 +84,7 @@ local function compute(Y)
   local t = {}
   t.parts = partsNoOrder(Y)
   if not t.parts then return nil end
+  if MPZ.Twin and MPZ.Twin.OneEach then pcall(MPZ.Twin.OneEach) end
   local ok, a = pcall(animals) t.animals = ok and a or "?"
   local ok2, s = pcall(staff) t.staff = ok2 and s or "?"
   t.zones = "-"

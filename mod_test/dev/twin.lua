@@ -10,7 +10,7 @@
 --   GENEA|guid~72 genes~age in seconds~12 more;...
 -- A guest that brought animals from the hub has the host make them the same way, instead of handing its whole zoo over:
 --   NEWA|number|part|parts|cash|credits|guid~habitat~...;...|guid~genes...;...   what it spent there, its animals (its own GUIDs), five by five
---   NEWB|number|guid~guid at the host's;...      it calls them by the host's from then on
+--   NEWB|number|guid~guid at the host's;...|guid~guid at the host's~habitat;...      it calls them by the host's from then on | those that are out already
 --   NEWC|number      the host has them all, with their genes, and took the price
 --   NEWX|number      from either: given up, nothing was made nor paid; the guest's zoo is handed over as before
 if MPZ.Twin and MPZ.Twin.Uninstall then pcall(MPZ.Twin.Uninstall) end
@@ -363,6 +363,49 @@ T.AskGenes = function()
   end
   if #r > 0 then MPZ.Coop.N.send("GENEQ|" .. table.concat(r, ",")) end
 end
+---------------------------------------------------------------- one animal out of storage in several games
+-- The host's zoo comes to a guest with what is in its storage, so each game can take the same animal out. The host made a second one for every
+-- time a player did, and kept them all when it took out the animal itself (two sharks were four, 28/12/2026). MPZ.Link.tOut tells which animal
+-- here stands for the one of that GUID; it outlives a load, not the session. (Exhibits are left as they are: their ids are not unique enough.)
+local fTake = function(e) return pcall(MPZ.AnimalSync and MPZ.AnimalSync.tPrev and MPZ.AnimalSync.tPrev["animals:RemoveAnimal"] or A.RemoveAnimal, A, e) end
+local function out()   -- shared GUID -> entity, all but those in storage
+  local r = {}
+  for _, e in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do
+    local ok, n = pcall(A.GetCurrentLocationType, A, e)
+    local g = MPZ.GuidOf(e)
+    if g and not (ok and n ~= nil and n == A.CurrentLocationType_TradeCentre) then r[g] = e end
+  end
+  return r
+end
+-- itself, or the one made of it (that one may have been stored too, and have one of its own); nil: none is out
+local function standIn(g, tHere)
+  local t, tSeen = MPZ.Link and MPZ.Link.tOut or {}, {}
+  while g and not tSeen[g] do
+    if tHere[g] then return g, tHere[g] end
+    tSeen[g] = true
+    g = t[g]
+  end
+end
+-- host: it took out the animal itself: what was made for a guest's goes (the lists of animals tell the guests)
+T.OneEach = function()
+  local t = MPZ.Link and MPZ.Link.tOut
+  if guest() or not t or next(t) == nil then return end
+  local mine = live()
+  for g in pairs(t) do
+    if mine[g] and T.Describe(mine[g], g) then
+      local h, tSeen = t[g], { [g] = true }
+      while h and not tSeen[h] do
+        tSeen[h] = true
+        if mine[h] and not (T.tFrom[h] and T.tFrom[h].sState == "open") then
+          local ok, err = fTake(mine[h])
+          L("animal " .. g:sub(1, 8) .. " came out of storage here, " .. h:sub(1, 8) .. " made for a guest's goes -> " .. tostring(ok) .. " " .. tostring(err or ""))
+          if ok then mine[h] = nil end
+        end
+        h = t[h]
+      end
+    end
+  end
+end
 ---------------------------------------------------------------- those a guest brought
 -- One exchange, which the host alone ends: it takes the price and says NEWC once every animal is made there with its genes, or says NEWX, takes
 -- away what it made, and nothing was paid. Without the genes of all of them nothing starts.
@@ -387,7 +430,7 @@ T.Give = function(tGuids, nCash, nCc)
     local d
     if v then d = MPZ.Exhibit.Describe(x, v) else d = mine[x] and T.Describe(mine[x], x) end
     if not d then L("animal " .. x:sub(1, 8) .. " cannot go to the host by itself") return false end
-    if not t[x] then t[x] = true r[#r + 1] = { g = x, s = d, bPlain = plain(mine[x]) } end
+    if not t[x] then t[x] = true r[#r + 1] = { g = x, sOwn = tostring(g), s = d, bPlain = plain(mine[x]) } end
   end
   if #r == 0 or #r > 60 then return false end
   T.tGive = { r = r, id = string.format("%.0f", now() * 1000), t = now(), c = nCash or 0, cc = nCc or 0, sPhase = "read" }
@@ -395,10 +438,40 @@ T.Give = function(tGuids, nCash, nCc)
   L(#r .. " new animal(s) for the host, their genes are read first")
   return true
 end
+-- those the host has out already: one stays, where the host has it (made here with the next lists when this game does not have it yet)
+local function second(G)
+  local nGone = 0
+  for _, m in ipairs(G.r or {}) do
+    if m.sOut then
+      local eOwn, eOther
+      for _, e in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do
+        local g = tostring(A:EntityIDToAnimalGUID(e))
+        if g == m.sOwn then eOwn = e elseif MPZ.GuidOf(e) == m.sOut then eOther = e end
+      end
+      if eOwn then
+        local ok, h = pcall(function() return A:GetAssignedHabitatEntityID(eOwn) end)
+        if not eOther and ok and h and MPZ.SetSync and MPZ.SetSync.Find(m.sHab) == h then
+          if m.sOwn ~= m.sOut then T.Name(m.sOwn, m.sOut) end   -- (put where the host's is)
+        else
+          local okR, err = fTake(eOwn)
+          nGone = nGone + 1
+          L("animal " .. m.sOwn:sub(1, 8) .. " is out already in the host's zoo as " .. m.sOut:sub(1, 8) .. ": the second one goes -> " .. tostring(okR) .. " " .. tostring(err or ""))
+        end
+      end
+    end
+  end
+  if MPZ.Drift then MPZ.Drift.tMine = nil end
+  if nGone > 0 and MPZ.Lobby and MPZ.Lobby.Announce then
+    pcall(MPZ.Lobby.Announce, "Un animal que vous avez sorti de la réserve est déjà dans le zoo : un autre joueur l'avait sorti avant vous.",
+      "An animal you took out of storage is in the zoo already: another player had taken it out before you.")
+  end
+end
 local function giveEnd(bDone, sWhy)
   if T.tGive and not bDone then T.sGaveUp, T.tGaveUp = T.tGive.id, T.tGive end
   local G = T.tGive or {}
   T.tGive = nil
+  local okS, errS = pcall(second, G)
+  if not okS then L("error " .. tostring(errS)) end
   L(bDone and "the host has all the new animals, nobody loaded the zoo" or "the host did not take the new animals (" .. tostring(sWhy) .. "): this zoo is handed over")
   local f = MPZ.Link and MPZ.Link[bDone and "GiveDone" or "GiveFailed"]
   if f then f(G.c, G.cc) end
@@ -452,6 +525,10 @@ local function commit(B)
   if B.sState ~= "open" or B.nGot < B.n then return end
   for g in pairs(B.tMade) do if not T.tDone[g] then return end end
   B.sState = "done"
+  if MPZ.Link then
+    MPZ.Link.tOut = MPZ.Link.tOut or {}
+    for g, sHere in pairs(B.tOwn) do if g ~= sHere then MPZ.Link.tOut[g] = sHere end end
+  end
   if B.c ~= 0 then pcall(function() W.money:SetCash(W.money:GetCash() + B.c) end) end   -- (below 0: spent; above: it sold animals there)
   if B.cc ~= 0 then pcall(function() W.money:SetConservationCredits(W.money:GetConservationCredits() + B.cc) end) end
   L(string.format("the animals of guest %s are here with their genes: %.0f cash, %.0f credits", tostring(B.k), B.c, B.cc))
@@ -466,15 +543,14 @@ MPZ.Coop.H.NEWA = function(a)
   local B = T.tBills[k .. "/" .. id]
   if not B then
     if not T.Ready() or MPZ.Link and MPZ.Link.IsPlacing and not MPZ.Link.IsPlacing(k) then return "NEWX|" .. id end   -- (only the player whose turn it is)
-    B = { k = k, id = id, n = n, c = c, cc = cc, nGot = 0, tMade = {}, tIn = {}, sState = "open" }
+    B = { k = k, id = id, n = n, c = c, cc = cc, nGot = 0, tMade = {}, tOwn = {}, tIn = {}, sState = "open" }
     T.tBills[k .. "/" .. id] = B
   end
   if B.sState == "done" then return "NEWC|" .. id elseif B.sState == "void" then return "NEWX|" .. id elseif B.tIn[i] then return "OK|NEWA" end
   B.tIn[i], B.t = true, now()
   if MPZ.Link and MPZ.Link.IsPlacing then MPZ.Link.IsPlacing(k, true) end
-  local tGenes, tAll, r, nAn = {}, {}, {}, 0
+  local tGenes, tAll, r, nAn, rOut = {}, {}, {}, 0, {}
   for s in tostring(a[8] or ""):gmatch("[^;]+") do local g, x = s:match("^([^~]+)~(.*)$") if g then tGenes[g] = x end end
-  for _, e in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do local g = MPZ.GuidOf(e) if g then tAll[g] = true end end
   for g in pairs(MPZ.Exhibit and MPZ.Exhibit.List() or {}) do tAll[g] = true end
   for s in tostring(a[7] or ""):gmatch("[^;]+") do
     nAn = nAn + 1
@@ -483,21 +559,33 @@ MPZ.Coop.H.NEWA = function(a)
     local dEx = MPZ.Exhibit and MPZ.Exhibit.Read(s)
     local bPlain = dEx ~= nil and dEx.sex == 2
     if nAn > 5 or not J and not bPlain then void(B, "one without its genes") return "OK|NEWA|void" end
+    local sOut, eOut = nil, nil
+    if not dEx then sOut, eOut = standIn(g, out()) end   -- (looked at again for each: making one takes several frames)
+    if sOut and T.tFrom[sOut] and T.tFrom[sOut] ~= B and T.tFrom[sOut].sState == "open" then void(B, "animal " .. g:sub(1, 8) .. " is being made for another player") return "OK|NEWA|void" end
     if tAll[g] then void(B, "animal " .. g:sub(1, 8) .. " is in this zoo already") return "OK|NEWA|void" end
-    local e, sHere = T.Make(s, true)
+    local e, sHere = nil, nil
+    if sOut then
+      local okH, sHab = pcall(function() return MPZ.SetSync.Key(A:GetAssignedHabitatEntityID(eOut)) end)
+      rOut[#rOut + 1] = g .. "~" .. sOut .. "~" .. (okH and sHab or "-")
+      L("animal " .. g:sub(1, 8) .. " of guest " .. tostring(k) .. " is out already" .. (sOut ~= g and ", as " .. sOut:sub(1, 8) or ""))
+      goto next
+    end
+    e, sHere = T.Make(s, true)
     if MPZ.nTwinGen ~= nGen then return "OK|NEWA|stopped" end
     if e then B.tMade[sHere], T.tFrom[sHere] = true, B end
     if B.sState ~= "open" then if e and dEx then MPZ.Exhibit.Destroy(sHere) elseif e then pcall(MPZ.AnimalSync and MPZ.AnimalSync.tPrev and MPZ.AnimalSync.tPrev["animals:RemoveAnimal"] or A.RemoveAnimal, A, e) end return "OK|NEWA|void" end
     if not e then void(B, "animal " .. g:sub(1, 8) .. " could not be made here: " .. tostring(sHere)) return "OK|NEWA|void" end
     r[#r + 1] = g .. "~" .. sHere
+    if not dEx then B.tOwn[g] = sHere end
     if bPlain then T.tDone[sHere] = true
     else
       J.g, J.sKind, J.t0 = sHere, "write", now()
       T.Job(J)
     end
+    ::next::
   end
   B.nGot, B.t = B.nGot + 1, now()
-  say("NEWB|" .. id .. "|" .. table.concat(r, ";"), k)
+  say("NEWB|" .. id .. "|" .. table.concat(r, ";") .. "|" .. table.concat(rOut, ";"), k)
   commit(B)
   return "OK|NEWA"
 end
@@ -507,6 +595,9 @@ MPZ.Coop.H.NEWB = function(a)
   if not guest() or not G or a[2] ~= G.id then return "OK|NEWB|late" end
   for x, y in tostring(a[3] or ""):gmatch("([^~;]+)~([^~;]+)") do
     for _, m in ipairs(G.r) do if m.g == x and not m.sTo then m.sTo = y T.Name(MPZ.GuidHere(x), y) end end
+  end
+  for x, y, sHab in tostring(a[4] or ""):gmatch("([^~;]+)~([^~;]+)~([^~;]+)") do
+    for _, m in ipairs(G.r) do if m.g == x and not m.sTo then m.sOut, m.sHab = y, sHab end end
   end
   if MPZ.Drift then MPZ.Drift.tMine = nil end
   return "OK|NEWB"
