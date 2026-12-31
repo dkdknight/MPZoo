@@ -17,4 +17,14 @@ for seed in range(first, first + seeds):
     check('... every change of the others is made', not err, err)
     check('... the same %d objects in all three zoos' % r['parts'], not any(r['diff']) and r['state'] == ['idletrue'] * 3, (r['diff'], r['state']))
 check('it did happen (%d times)' % put, put >= seeds)
+# the tool was closed (Escape), another one is open: it must not be closed because what the first one held is demolished
+def another(tool):
+    def f(G, frames):
+        g = G[1]; frames(5)
+        g.execute('local h = api.world.GetWorldAPIs().editors:CreateUndoOperationsHierarchy() local c = h:EditExistingPart(7, 0, 0) h:StartEditingPart_Scenery(c) MODE = "Tool" local _, pt = api.undo.PreviewChangeList(h:GetFullUndoChangeList()) api.undo.CancelPreview(pt) MODE = "%s" SETMODE = 0' % tool); frames(5)
+        G[0].execute('local h = api.world.GetWorldAPIs().editors:CreateUndoOperationsHierarchy() h:DestroyExistingPart(7) local _, pt = api.undo.PreviewChangeList(h:GetFullUndoChangeList()) for _ = 1, 3 do api.undo.CanCommitPreview(pt) end api.undo.CommitPreview(pt) api.undo.Checkpoint({})'); frames(200)
+        f.closed, f.gone = g.globals().SETMODE, g.eval('PARK.parts[7] == nil')
+    return f
+a, b = another('Other'), another('Tool'); R.run(1, a); R.run(1, b)
+check('what a closed tool held is demolished: another tool stays open', a.gone and a.closed == 0, (a.gone, a.closed)); check('... the same tool, still open, is put down', b.gone and b.closed == 1, (b.gone, b.closed))
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

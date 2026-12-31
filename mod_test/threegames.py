@@ -40,6 +40,7 @@ W.scenery_puppets = any() W.scenery_puppets.PlacementIDToEntityID = function(_, 
 W.transform = any() W.transform.CalculateWorldPosition = function(_, e) return V:new((PARK.parts[e] or 0) * 1.0, 0, 0) end
 W.park.GetParkName = function() return "zoo" end
 W.ModeHelperComponent = any() W.ModeHelperComponent.GetCurrentModeName = function() return MODE end
+MODES = {} W.ModeHelperComponent.GetCurrentMode = function() MODES[MODE] = MODES[MODE] or { sName = MODE } return MODES[MODE] end
 local hud = { bPaused = false, nTimeScaleIndex = 1, ChangeSimulationSpeedSettings = function(h, b, n) h.bPaused, h.nTimeScaleIndex = b, n if MPZ.bSession and MPZ.Link.sRole == "host" then MPZ.Coop.N.send("SPEED|" .. (b and 1 or 0) .. "|" .. n) end end }   -- (as speed.lua)
 HUD = hud
 local function copy() local r = {} for k, t in pairs(PARK) do r[k] = {} for a, b in pairs(t) do r[k][a] = b end end return r end
