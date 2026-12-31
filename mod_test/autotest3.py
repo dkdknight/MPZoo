@@ -4,7 +4,7 @@ import sys, time, subprocess, os
 from tlib import *
 D = "H:/Planete zoo 2/mod_test/dev/"
 BENCH = 'Plant_Candelabra_Aloe_Medium_01'
-FIND = "local function f(p) for mine,peer in pairs(MPZ.Coop.tPeerId) do if peer==p then return mine end end end "
+FIND = "local function f(p) for mine,peer in pairs(MPZ.Coop.IdsOf(1)) do if peer==p then return mine end end end "
 if '--restart' in sys.argv:
     print(sh([sys.executable, os.path.join(HERE, 'session.py'), 'start'], timeout=900)[-300:])
 def act(pc, what, pre=''):

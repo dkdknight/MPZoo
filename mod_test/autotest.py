@@ -32,7 +32,7 @@ def same_chunks(name):
     check(name, a == b and len(a) > 0, 'PC1 %d  PC2 %d morceaux%s' % (len(a), len(b), d))
 def act(pc, what, pre=''):
     lua(pc, "%s MPZ.tLan={%s} return dofile('%st_lan1.lua')" % (pre, what, D), 4); time.sleep(2)
-FIND = "local function f(p) for mine,peer in pairs(MPZ.Coop.tPeerId) do if peer==p then return mine end end end "
+FIND = "local function f(p) for mine,peer in pairs(MPZ.Coop.IdsOf(1)) do if peer==p then return mine end end end "
 STATS = "(function() local s=MPZ.Coop.tStats return s.nRefused..'/'..s.nError end)()"
 
 if '--restart' in sys.argv:

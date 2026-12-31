@@ -13,7 +13,7 @@ def act(pc, what, pre=''):
     print('PC%d %-62s -> %s'%(pc, what[:62], res[-1] if res else 'NO RESULT')); time.sleep(1.5); return res
 def val(pc, expr): 
     r=lua(pc,'return tostring(%s)'%expr,4); return r[-1].split(' : ',1)[1] if r else None
-find="local function f(p) for mine,peer in pairs(MPZ.Coop.tPeerId) do if peer==p then return mine end end end "
+find="local function f(p) for mine,peer in pairs(MPZ.Coop.IdsOf(1)) do if peer==p then return mine end end end "
 act(1,"sOp='PLACE',sName='FAC_Guest_Toilet',x=20,y=2.25,z=-380"); a1=int(val(1,'MPZ.nLanPart'))
 act(2,"sOp='PLACE',sName='FAC_Guest_Toilet',x=60,y=2.25,z=-470"); b2=int(val(2,'MPZ.nLanPart'))
 act(1,"sOp='PLACE',sName='FAC_Guest_Toilet',x=80,y=2.25,z=-420"); c1=int(val(1,'MPZ.nLanPart'))

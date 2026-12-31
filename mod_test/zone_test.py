@@ -30,7 +30,7 @@ check('zone du PC 2 : identifiant propre a ce joueur', re.match(r'^g[0-9a-z]{4}-
 act(1, "sOp='PLACE',sName='FAC_Guest_Toilet',x=20,y=2.25,z=-404"); F.pump(6)
 h1 = int(val(1, 'MPZ.nLanPart')); time.sleep(2)
 lua(1, "local S=api.world.GetWorldAPIs().staff local id=S:CreatePatrolZone() S:SetPatrolZoneName(id,'Zone hote') S:AddPlacementPartToPatrolZone(id,%d) return 'ok'" % h1, 4); F.pump(6)
-mine2 = val(2, "(function() for mine, theirs in pairs(MPZ.Coop.tPeerId) do if theirs == %d then return mine end end return 'none' end)()" % h1)
+mine2 = val(2, "(function() for mine, theirs in pairs(MPZ.Coop.IdsOf(1)) do if theirs == %d then return mine end end return 'none' end)()" % h1)
 got = log2('recv ZONE|PART|')
 check('zone de l\'hote : le PC 2 recoit SON numero de la piece', mine2 != 'none' and ('|%s' % mine2) in got, (mine2, got[-120:]))
 check('zone de l\'hote : le troisieme joueur recoit SON numero', (F.last('ZONE|PART|') or '').endswith('|%s' % F.ids.get(h1)), (F.last('ZONE|PART|'), F.ids.get(h1)))

@@ -3,7 +3,7 @@ python money_test.py   (a session must be running: host on PC 1, guest on PC 2)"
 import time, sys
 from tlib import *
 D = "H:/Planete zoo 2/mod_test/dev/"
-FIND = "local function f(p) for mine,peer in pairs(MPZ.Coop.tPeerId) do if peer==p then return mine end end end "
+FIND = "local function f(p) for mine,peer in pairs(MPZ.Coop.IdsOf(1)) do if peer==p then return mine end end end "
 CASH = "(function() local m=api.world.GetWorldAPIs().money return string.format('%.0f/%s', m:GetCash(), tostring(m:HasUnlimitedCash())) end)()"
 def act(pc, what, pre=''):
     lua(pc, "%s MPZ.tLan={%s} return dofile('%st_lan1.lua')" % (pre, what, D), 4); time.sleep(3)
