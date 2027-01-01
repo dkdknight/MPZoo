@@ -90,6 +90,15 @@ namespace MPZoo
                 try { if (opt("--result") != null) System.IO.File.WriteAllText(opt("--result"), res); } catch { }
                 return;
             }
+            // MPZoo.exe --game-report --report-to <service on this PC> [--game folder] [--data folder] --result <file>: sends the report of the game's form, as the window does
+            if (Array.IndexOf(args, "--game-report") > 0)
+            {
+                string gd = opt("--game") ?? Settings.Load().GameDir, data = opt("--data") ?? Reporter.DataDir(gd), to = Reporter.LocalService(opt("--report-to"));
+                var r = to == "" ? null : GameReport.Take(gd, data);
+                r?.Send(data, to);
+                try { System.IO.File.WriteAllText(opt("--result"), to == "" ? "refused address" : r == null ? "none" : r.Done ? "sent|" + r.Result.Issue : "unfinished|" + r.Error); } catch { }
+                return;
+            }
             int i = Array.IndexOf(args, "--shot");
             if (i > 0 && i + 1 < args.Length)
             {
@@ -209,7 +218,7 @@ namespace MPZoo
             BuildUi();
             timer.Tick += (s, e) => OnTick();
             timer.Start();
-            FormClosing += (s, e) => set.Save();
+            FormClosing += (s, e) => { set.Save(); if (gameReport != null && !gameReportOver) { gameReport.Stop(); Reporter.Tell(Reporter.DataDir(set.GameDir), gameReport.Id, "unfinished"); } };
             if (live) Shown += (s, e) => Startup();
         }
 
@@ -396,8 +405,8 @@ namespace MPZoo
         }
 
         /// <summary>An update found by the automatic check: it would close the window of a report being written or sent, so it waits for it.</summary>
-        void UpdateFound() { updateWaits = reportOpen; if (!updateWaits) AutoUpdate(); }
-        void WaitingUpdate() { if (updateWaits && !reportOpen && !thanksOpen) { updateWaits = false; AutoUpdate(); } }
+        void UpdateFound() { updateWaits = reportOpen || gameReport != null; if (!updateWaits) AutoUpdate(); }
+        void WaitingUpdate() { if (updateWaits && !reportOpen && !thanksOpen && gameReport == null) { updateWaits = false; AutoUpdate(); } }
         void AutoUpdate() { if (UpdateRun != null) UpdateRun(); else RunUpdate(false); }
         bool updateWaits, updateOpen;
         Action UpdateRun = null;            // (the tests: instead of the update window)
@@ -450,7 +459,11 @@ namespace MPZoo
             if (live && !run && nextCheck != DateTime.MaxValue && DateTime.Now >= nextCheck && set.AutoUpdate != "0") CheckUpdate();
             if (!run) WaitingUpdate();
             foreach (var e in watcher.Poll()) AddEvent(e.Item1, e.Item2, e.Item3);
-            // the button of the game's panel: every player's log is there
+            // a report written in the game's form: sent from here, without a window over the game
+            if (live && gameReport == null) SendGameReport();
+            // one that could not be sent: finished here, once the player is back from the game
+            if (live && gameReport != null && gameReportOver && (!run || ActiveForm == this) && !reportOpen && !thanksOpen && !updateOpen) FinishGameReport();
+            // every player's log is there
             if (live && !reportOpen && !thanksOpen && !updateOpen && Reporter.Ready(Reporter.DataDir(set.GameDir)))
             {
                 bool unwanted = DateTime.Now < reportUnwanted;
@@ -458,6 +471,38 @@ namespace MPZoo
                 if (unwanted) Reporter.Forget(Reporter.DataDir(set.GameDir)); else ShowReport(true);
             }
         }
+
+        void SendGameReport()
+        {
+            string data = Reporter.DataDir(set.GameDir), service = Reporter.Service(set.ReportUrl);
+            var r = GameReport.Take(set.GameDir, data);
+            if (r == null) return;
+            gameReport = r;
+            gameReportOver = false;
+            AddEvent(Now, T("Envoi du rapport écrit dans le jeu…", "Sending the report written in the game…"), 0);
+            new System.Threading.Thread(() =>
+            {
+                r.Send(data, service);
+                try { BeginInvoke((Action)(() => GameReportSent(r))); } catch { }
+            }) { IsBackground = true, Name = "Game report" }.Start();
+        }
+        void GameReportSent(GameReport r)
+        {
+            if (r.Done) { gameReport = null; AddEvent(Now, T("Rapport envoyé, merci : ", "Report sent, thank you: ") + r.Result.Issue, 1); return; }
+            gameReportOver = true;
+            AddEvent(Now, T("Le rapport écrit dans le jeu n'a pas pu être envoyé jusqu'au bout.", "The report written in the game could not be sent completely."), 2);
+        }
+        void FinishGameReport()
+        {
+            var r = gameReport;
+            gameReport = null;
+            if (r.Zip == "" ) { AddEvent(Now, T("Le rapport n'a pas pu être fait : ", "The report could not be made: ") + r.Error, 3); return; }
+            reportOpen = true;
+            try { using (var d = ReportDialog.Unfinished(set.GameDir, Reporter.DataDir(set.GameDir), set.ReportUrl, r)) d.ShowDialog(this); }
+            finally { reportOpen = false; }
+        }
+        GameReport gameReport;
+        bool gameReportOver;
 
         /// <summary>The problem report's window; gathered: the game already has every player's log ready.</summary>
         void ShowReport(bool gathered)

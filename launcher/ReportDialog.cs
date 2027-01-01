@@ -74,8 +74,8 @@ namespace MPZoo
             card.Controls.Add(frame);
             status.Left = S(22); status.Top = S(218); status.Width = S(588); status.Height = S(44); status.Font = Theme.Ui(9.75f); status.ForeColor = Theme.Text;
             card.Controls.Add(status);
-            string holds = T("Le rapport contient le journal du mod de chaque joueur, la version du jeu et celle de Windows. Les adresses IP, les identifiants Steam, les noms de compte et la discussion en sont retirés, pas les noms des joueurs.",
-                "The report holds every player's mod log, the game's version and Windows' version. IP addresses, Steam IDs, account names and the chat are taken out, not the players' names.");
+            string holds = T("Toutes les données envoyées sont automatiquement anonymisées : adresses IP, identifiants Steam, noms de compte, noms des joueurs, nom du zoo et discussion sont retirés avant l'envoi. Restent le journal du mod de chaque joueur et les versions du jeu et de Windows.",
+                "All the data sent is anonymised automatically: IP addresses, Steam IDs, account names, players' names, the zoo's name and the chat are taken out before it is sent. What is left: every player's mod log, and the game's and Windows' versions.");
             if (service == "")
             {
                 notes.Add(lbl(holds + T(" Il sera public, sur GitHub : n'écrivez rien de personnel ci-dessus.", " It will be public, on GitHub: write nothing personal above."), 266, 56, Theme.Ui(9f), Theme.Muted));
@@ -85,8 +85,8 @@ namespace MPZoo
             else
             {
                 notes.Add(lbl(holds + T(" N'écrivez rien de personnel ci-dessus.", " Write nothing personal above."), 266, 52, Theme.Ui(9f), Theme.Muted));
-                agree.Text = T("J'accepte que ce rapport soit public : sur GitHub, tout le monde pourra lire mon message et les noms des joueurs, et télécharger les journaux de tous les joueurs pendant 60 jours.",
-                    "I agree that this report is public: on GitHub, anyone will be able to read my message and the players' names, and to download every player's logs for 60 days.");
+                agree.Text = T("J'accepte que ce rapport soit public : sur GitHub, tout le monde pourra lire mon message, et télécharger les journaux anonymisés de tous les joueurs pendant 60 jours.",
+                    "I agree that this report is public: on GitHub, anyone will be able to read my message, and to download every player's anonymised logs for 60 days.");
                 agree.SetBounds(S(22), S(323), S(588), S(54));
                 agree.Font = Theme.Ui(9.5f);
                 agree.CheckedChanged += (s, e) => Buttons();
@@ -247,16 +247,39 @@ namespace MPZoo
             }
             else if (a != null)
             {
-                Action link = () =>
-                {
-                    Sent(T("Les journaux sont sur le service", "The logs are on the service") + (a.NoIssue ? T(", mais il n'a pas pu ouvrir l'issue (", ", but it could not open the issue (") + a.Note + ")" : "")
-                        + T(". Il reste à envoyer le message ouvert dans votre navigateur : le lien des journaux y est déjà.", ". Now send the message open in your browser: the link to the logs is already in it."), Theme.Warning);
-                    OpenPage(Reporter.IssueUrl(title, body, "\n### Logs\n" + a.File + "\n"));
-                };
+                Action link = () => Linked(a, title, body);
                 if (a.NoIssue) link(); else Maybe(T("le service ne sait pas si l'issue est ouverte", "the service does not know whether the issue is open"), link);
             }
             else if (maybe) uncertain(error);
             else ByHand(zip, title, body, error);
+        }
+
+        void Linked(Reporter.Answer a, string title, string body)
+        {
+            Sent(T("Les journaux sont sur le service", "The logs are on the service") + (a.NoIssue ? T(", mais il n'a pas pu ouvrir l'issue (", ", but it could not open the issue (") + a.Note + ")" : "")
+                + T(". Il reste à envoyer le message ouvert dans votre navigateur : le lien des journaux y est déjà.", ". Now send the message open in your browser: the link to the logs is already in it."), Theme.Warning);
+            OpenPage(Reporter.IssueUrl(title, body, "\n### Logs\n" + a.File + "\n"));
+        }
+
+        /// <summary>A report of the game's form whose sending did not end well: what is known of it, and the rest by hand. Nothing opens
+        /// before the player clicks.</summary>
+        internal static ReportDialog Unfinished(string gameDir, string data, string service, GameReport r)
+        {
+            var d = new ReportDialog(gameDir, data, service, true, false);
+            d.what.Text = r.What;
+            d.what.ReadOnly = true;
+            d.agree.Checked = true;   // (in the game)
+            if (r.Result != null) d.finish = () => d.Linked(r.Result, r.Title, r.Body);
+            else d.finish = () => d.ByHand(r.Zip, r.Title, r.Body, null);
+            bool sure = r.Result != null ? r.Result.NoIssue : !r.Maybe;
+            d.Say((sure ? T("Le rapport fait dans le jeu n'a pas pu être envoyé : ", "The report made in the game could not be sent: ") + (r.Result != null ? r.Result.Note : r.Error) + T(". Vous pouvez le finir à la main.", ". You can finish it by hand.")
+                : T("Le rapport fait dans le jeu est peut-être arrivé. Regardez d'abord sur la page GitHub de MPZoo ; s'il n'y est pas, finissez à la main.", "The report made in the game may have arrived. Look first at MPZoo's GitHub page; if it is not there, finish by hand.")), Theme.Warning);
+            d.send.Text = T("Finir à la main", "Finish by hand");
+            d.send.Fit();
+            d.look.Left = d.send.Right + S(8);
+            d.close.Text = T("Fermer", "Close");
+            d.Buttons();
+            return d;
         }
 
         void ByHand(string zip, string title, string body, string error)
@@ -288,6 +311,41 @@ namespace MPZoo
 
         /// <summary>For the pictures of the layout (--shot).</summary>
         internal void Sample(string text, string state) { what.Text = text; status.Text = state; }
+    }
+
+    /// <summary>A report made in the game's own form: sent from here with no window, so that the player stays in the game.</summary>
+    sealed class GameReport
+    {
+        public string Id = "", What = "", Zip = "", Title = "", Body = "", Error = "";
+        public Reporter.Answer Result;
+        public bool Maybe, Done;
+        readonly Reporter.Sending run = new Reporter.Sending();
+
+        /// <summary>Takes the report out of the mod's folder: what follows holds it alone, and it cannot be sent twice.</summary>
+        public static GameReport Take(string gameDir, string data)
+        {
+            var f = Reporter.FromGame(data);
+            if (f == null) return null;
+            var r = new GameReport { Id = f.Id, What = f.What };
+            Reporter.Tell(data, r.Id, "sending");
+            try { r.Zip = Reporter.NewZipPath(); Reporter.Collect(gameDir, data, r.What, r.Zip); r.Body = Reporter.Body(gameDir, data, r.What); r.Title = Reporter.Title(data, r.What); }
+            catch (Exception e) { r.Error = e.Message; r.Zip = ""; }
+            Reporter.Forget(data);
+            return r;
+        }
+
+        /// <summary>Sends it, then tells the game. Not on the window's thread.</summary>
+        public void Send(string data, string service)
+        {
+            if (Zip != "")
+            {
+                if (service == "") Error = Lang.T("aucun service de rapports n'est réglé", "no report service is set");
+                else try { Result = Reporter.Send(service, Zip, Title, Body, run); } catch (Exception e) { Error = e.Message; Maybe = e is Reporter.Refused x && x.Maybe; }
+            }
+            Done = Result != null && Result.Issue != "";
+            Reporter.Tell(data, Id, Done ? "ok" : "unfinished", Result?.Issue);
+        }
+        public void Stop() => run.Stop();
     }
 
     /// <summary>A tick box in the theme's colours, its text on several lines.</summary>

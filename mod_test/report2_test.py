@@ -32,7 +32,7 @@ dt, r = wait(2, "MPZ.Link.nSyncs .. ' ' .. MPZ.Link.State()", '%d link' % (n0 + 
 dt, r = wait(1, "MPZ.Link.State()", 'state=idle session=true', 60, F); F.pump(5); same_parts('pieces identiques')
 for pc in (1, 2): lua(pc, "MPZ.N.report(1) return 1", 3)
 # the host's button
-page(1, ('report',)); r = ready(local, 60)
+page(1, ('report',), ('reportsend', 'essai')); r = ready(local, 60)
 check('hote : rapport pret avec les deux joueurs', '|JoueurPC2|ok' in r and '|Robot|ok' in r, r.replace('\n', ' ; '))
 g = [x.split('|') for x in r.splitlines() if x.startswith('player_')]
 pc2 = next((local(x[0]) for x in g if x[1] == 'JoueurPC2'), ''); bot = next((local(x[0]) for x in g if x[1] == 'Robot'), '')
@@ -41,7 +41,7 @@ check('hote : aucune adresse ni discussion', not re.search(r'(?<![\d.])(192\.168
 check('PC 2 prevenu', 'rapport' in val(2, "MPZ.Lobby.tChat[#MPZ.Lobby.tChat].text") or 'report' in val(2, "MPZ.Lobby.tChat[#MPZ.Lobby.tChat].text"), val(2, "MPZ.Lobby.tChat[#MPZ.Lobby.tChat].text"))
 check('mon propre journal ne contient pas la discussion', 'phrase privee' not in open(os.path.join(HERE, 'dev', 'out.log'), encoding='utf8', errors='replace').read())
 # the guest's button
-page(2, ('report',)); r = ready(remote, 90)
+page(2, ('report',), ('reportsend', 'essai')); r = ready(remote, 90)
 check('invite : rapport pret avec l\'hote et le robot', r.count('|ok') == 2 and '|Robot|ok' in r, r.replace('\n', ' ; '))
 h = remote('player_1.log'); check('invite : journal de l\'hote recu, sans adresse', 'LINK' in h and not re.search(r'(?<![\d.])(192\.168|10\.\d+)\.\d+\.\d+', h) and 'phrase privee' not in h, len(h))
 # the launcher's file

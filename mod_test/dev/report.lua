@@ -1,5 +1,8 @@
 -- "Report a problem", from the button of the session panel or from the launcher (file report.ask): every player's log ends
 -- up in this PC's report folder, then the launcher makes one file of it and sends it.
+-- From the panel the whole of it happens in the game: a form of the page (ui.lua) asks what happened while the logs come in, and
+-- "Send" hands both to the launcher (the lines "what" and "send" of players.txt), which sends without showing a window and answers
+-- in report_answer.lua (GameReport in Report.cs). Nothing is handed over before that click; closing the form gives the report up.
 -- Each game cleans its own log before it leaves the PC (mpz_report in mpzoo.c: no address, Steam ID, account name or chat).
 -- A guest talks to the host only, so the host gathers for it. The other players are told, and a player may keep its log:
 -- reportshare = false in config.lua.
@@ -26,6 +29,12 @@ local function clean(s) return (tostring(s or ""):gsub("[|~;%c]", " "):sub(1, 40
 local function say(sFr, sEn) if MPZ.Lobby and MPZ.Lobby.Announce then pcall(MPZ.Lobby.Announce, sFr, sEn, true) end end
 local function shares() return cfg().reportshare ~= false end
 local function nameOf(k) local p = MPZ.Lobby and MPZ.Lobby.tPeers and MPZ.Lobby.tPeers[k] return p and p.sName or ("guest " .. tostring(k)) end
+-- the form of the page: its text, and what it is in. sKind: info, ok, warn, err; sStep: write, sending, over
+local function form(sStep, sKind, sFr, sEn)
+  local t = { step = sStep, kind = sKind, text = T(sFr, sEn), open = R.bForm and true or false }
+  R.tForm = t
+  if N.js_push and MPZ.Lobby and MPZ.Lobby.Json then N.js_push("MPZ.report(" .. MPZ.Lobby.Json(t) .. ")") end
+end
 local function myName() return MPZ.Lobby and MPZ.Lobby.Name and MPZ.Lobby.Name() or "player" end
 -- what must not be in this game's log when it leaves: an address given by name, the password
 local function hide()
@@ -42,12 +51,98 @@ local function finish()
   R.q = nil
   local t = { "id|" .. q.id, "me|" .. clean(myName()) .. "|" .. (link().sRole or "alone"), "phase|" .. tostring(MPZ.Lobby and MPZ.Lobby.sPhase) }
   for _, e in ipairs(q.tList) do t[#t + 1] = (e.nFile and ("player_" .. e.nFile .. ".log") or "-") .. "|" .. clean(e.sName) .. "|" .. e.sState end
+  if q.bForm then R.tHeld = { id = q.id, t = t, tList = q.tList } L("gathered for the form") R.Hand() return end
   local ok, r = pcall(N.report, 5, table.concat(t, "\n") .. "\n")
   L("ready: " .. table.concat(t, " ; ") .. " -> " .. tostring(ok and r))
   R.sState = "ready"
   R.tReady = now()
   say("Le rapport est prêt : le launcher MPZoo ouvre la fenêtre d'envoi (lancez MPZoo.exe s'il est fermé).",
     "The report is ready: the MPZoo launcher opens the window to send it (start MPZoo.exe if it is closed).")
+end
+local tWhy = { kept = { "ne partage pas son journal", "does not share its log" }, left = { "parti", "left" }, ["no answer"] = { "pas de réponse", "no answer" },
+  ["connection lost"] = { "connexion perdue", "connection lost" }, unreadable = { "illisible", "unreadable" },
+  ["busy with another report"] = { "un autre rapport vient d'être fait", "another report was just made" } }
+-- the logs are there: shown in the form, or handed to the launcher when the player already clicked "Send"
+R.Hand = function()
+  local h = R.tHeld
+  if not h then return end
+  if not R.sWhat then
+    if not R.bForm then R.tHeld, R.bPurge = nil, true L("given up") return end
+    local tOk, tNo, tNoE = {}, {}, {}
+    for _, e in ipairs(h.tList) do
+      local w = tWhy[e.sState] or { e.sState, e.sState }
+      if e.sState == "ok" then tOk[#tOk + 1] = clean(e.sName) else tNo[#tNo + 1] = clean(e.sName) .. " (" .. w[1] .. ")" tNoE[#tNoE + 1] = clean(e.sName) .. " (" .. w[2] .. ")" end
+    end
+    local s = table.concat(tOk, ", ")
+    form("write", "info", "Dans le rapport : votre journal" .. (#tOk > 0 and ", et ceux de " .. s or "") .. "." .. (#tNo > 0 and " Manquants : " .. table.concat(tNo, ", ") .. "." or ""),
+      "In the report: your log" .. (#tOk > 0 and ", and those of " .. s or "") .. "." .. (#tNo > 0 and " Missing: " .. table.concat(tNoE, ", ") .. "." or ""))
+    return
+  end
+  R.tHeld = nil
+  local sWhat = R.sWhat:gsub("\\", "\\\\"):gsub("\r", ""):gsub("\n", "\\n"):gsub("%c", " ")
+  h.t[#h.t + 1] = "what|" .. sWhat
+  h.t[#h.t + 1] = "send|" .. h.id
+  N.file_write("report_answer.lua", "")
+  local ok, r = pcall(N.report, 5, table.concat(h.t, "\n") .. "\n")
+  L("handed to the launcher -> " .. tostring(ok and r))
+  R.sWhat = nil
+  if not ok or r ~= 1 then form("write", "err", "Le rapport n'a pas pu être écrit sur ce PC.", "The report could not be written on this PC.") R.tHeld = h h.t[#h.t] = nil h.t[#h.t] = nil return end
+  R.tSent = { id = h.id, t0 = now() }
+  form("sending", "info", "Envoi du rapport…", "Sending the report…")
+end
+-- what the launcher answers: { id, state = "sending" | "ok" | "unfinished", issue = number }
+local function answer()
+  local s, x = MPZ.sBase .. "report_answer.lua", R.tSent
+  if (N.fsize(s) or 0) > 0 then
+    local f = global.loadfile(s, "t", {})
+    local ok, a = pcall(f or function() end)
+    if ok and global.type(a) == "table" and a.id == x.id and a.state ~= x.sState then
+      x.sState = a.state
+      L("the launcher: " .. tostring(a.state))
+      if a.state == "ok" then
+        R.tSent = nil
+        local n = tonumber(a.issue)
+        form("over", "ok", "Rapport envoyé, merci !" .. (n and string.format(" Il porte le numéro %d sur la page GitHub de MPZoo.", n) or ""), "Report sent, thank you!" .. (n and string.format(" It is number %d on MPZoo's GitHub page.", n) or ""))
+      elseif a.state == "unfinished" then
+        R.tSent = nil
+        form("over", "warn", "L'envoi n'a pas pu se terminer. Rien n'est perdu : vous pourrez le finir dans la fenêtre de MPZoo, après votre partie.",
+          "The sending could not be completed. Nothing is lost: you can finish it in the MPZoo window, after your game.")
+      else form("sending", "info", "Envoi du rapport…", "Sending the report…") end
+      if not R.tSent and not R.bForm then say(R.tForm.text, R.tForm.text) end
+      return
+    end
+  end
+  if not x.sState and not x.bTold and now() - x.t0 > 8 then
+    x.bTold = true
+    form("over", "warn", "Le launcher MPZoo n'est pas ouvert : votre rapport est prêt, il partira tout seul dès que vous ouvrirez MPZoo.exe. Vous pouvez fermer cette fenêtre.",
+      "The MPZoo launcher is not open: your report is ready, it leaves by itself as soon as you open MPZoo.exe. You can close this window.")
+  elseif x.sState == "sending" and now() - x.t0 > 400 then
+    R.tSent = nil
+    form("over", "warn", "Le launcher MPZoo ne répond plus : regardez dans sa fenêtre si le rapport est parti.", "The MPZoo launcher does not answer any more: see in its window whether the report was sent.")
+  end
+end
+-- the panel's button, and the form's two
+R.Open = function()
+  R.bForm = true
+  if R.tSent then form(R.tForm.step, R.tForm.kind, R.tForm.text, R.tForm.text) return "being sent" end
+  if R.tHeld then R.Hand() return "gathered" end
+  local s = R.q and R.q.bForm and "gathering" or R.Start("panel")
+  if s == "no library" then form("over", "err", "Cette fonction n'est pas disponible : réinstallez MPZoo.", "This is not available: install MPZoo again.")
+  elseif s == "already gathering" then form("over", "warn", "Un rapport est déjà demandé depuis la fenêtre de MPZoo.", "A report is already being made from the MPZoo window.")
+  else form("write", "info", "Je rassemble les journaux de tous les joueurs… Vous pouvez déjà écrire.", "Gathering every player's log… You can already write.") end
+  return s
+end
+R.Send = function(sWhat)
+  if R.tSent or R.sWhat or not R.bForm then return end
+  if not (R.tHeld or R.q and R.q.bForm or R.bAgain) then return end
+  R.sWhat = tostring(sWhat or ""):sub(1, 6000)
+  if R.tHeld then R.Hand()
+  else form("sending", "info", "J'attends encore les journaux des autres joueurs, puis le rapport part…", "Still waiting for the other players' logs, then the report leaves…") end
+end
+R.Close = function()
+  R.bForm = false
+  if R.tHeld and not R.sWhat then R.Hand() end
+  if R.bAgain and not R.sWhat then R.bAgain = false end
 end
 -- the host has everything it could get for a guest: passes it on, one log after the other (called until it is done)
 local function passOn()
@@ -95,12 +190,14 @@ R.Start = function(sFrom)
   if not N.report then return "no library" end
   if R.q then
     if not R.q.nFor then return "already gathering" end
-    R.bAgain = true   -- the host is gathering for a guest: its own report comes right after
+    R.bAgain = sFrom   -- the host is gathering for a guest: its own report comes right after
     return "queued"
   end
   local K = link()
   R.sState = "gathering"
-  R.q = { id = newId(), tList = {}, t0 = now(), tLast = now(), sWho = myName() }
+  R.q = { id = newId(), tList = {}, t0 = now(), tLast = now(), sWho = myName(), bForm = sFrom == "panel" }
+  R.bPurge = false
+  if R.tHeld then R.tHeld = nil R.bForm = false form("closed", "info", "", "") end   -- (the launcher asks: its window takes over)
   N.report(1)
   L("asked by " .. tostring(sFrom) .. ", role " .. tostring(K.sRole))
   if K.sRole == "host" and #K.Guests() > 0 then
@@ -178,9 +275,11 @@ R.Tick = function()
   R.nTick = (R.nTick or 0) + 1
   if R.nTick % 30 ~= 0 or not N.report then return end
   if N.report(6) == 1 then L("the launcher asks for a report -> " .. tostring(R.Start("launcher"))) end
+  if R.tSent then answer() end
   local q, K = R.q, link()
   if not q then
-    if R.bAgain then R.bAgain = false R.Start("queue") end
+    if R.bAgain then local s = R.bAgain R.bAgain = false R.Start(s) end
+    if R.bPurge and not R.q then R.bPurge = false N.report(1) end   -- a report given up: nothing stays of the others' logs
     return
   end
   local bLeft = false

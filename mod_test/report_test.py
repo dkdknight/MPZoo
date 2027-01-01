@@ -173,12 +173,56 @@ open(os.path.join(H.data, 'out.log'), 'a').write('connect mon-serveur.exemple.or
 r = launcher('a.zip', 'http://127.0.0.1:%d' % srv.server_port)
 check('launcher : envoye, reponse lue', r.startswith('sent|https://github.com/dkdknight/MPZoo/issues/1|'), r)
 with zipfile.ZipFile(os.path.join(ROOT, 'a.zip')) as z: files = {i: z.read(i).decode('utf8') for i in z.namelist()}
-check('zip : journal du joueur et des autres, resume', {'me/out.log', 'players/Alice/out.log', 'players/Bob/out.log', 'report.txt'} <= set(files), list(files))
+check('zip : journal du joueur et des autres, resume', {'me/out.log', 'players/Player 2/out.log', 'players/Player 3/out.log', 'report.txt'} <= set(files), list(files))
 everything = '\n'.join(files.values()) + json.dumps(got.get('head'), ensure_ascii=False)
 check('zip et message : rien de personnel', not any(x in everything for x in ['81.2.69.142', '192.168.1.23', STEAMID, 'Jeanne', 'motdepasse', 'secret-du-chat', 'moi@exemple.fr', 'mon-serveur.exemple.org']), [x for x in ['81.2.69.142', '192.168.1.23', STEAMID, 'Jeanne', 'motdepasse', 'secret-du-chat', 'moi@exemple.fr', 'mon-serveur.exemple.org'] if x in everything])
 check('service : le zip et le titre arrivent', got.get('path') == '/api/report' and got['zip'][:2] == b'PK' and got['head']['title'] == 'Le zoo se recharge' and '### Setup' in got['head']['body'], got.get('head'))
 r = launcher('b.zip', 'http://127.0.0.1:%d' % srv.server_port); check('service : refus rapporte', r == 'error: trop de rapports', r)
 r = launcher('c.zip', 'http://exemple.org'); check('adresse non chiffree refusee', r == 'refused address', r)
+
+# the form of the game: everything from the panel, sent by the launcher without a window
+H.L.globals().py_write = lambda name, s: (open(os.path.join(H.data, name), 'w', encoding='utf8', newline='').write(s), 1)[1]
+H.L.globals().py_size = lambda p: os.path.getsize(p) if os.path.exists(p) else 0
+H.pushed = []; H.L.globals().py_push = lambda s: (H.pushed.append(json.loads(s[len('MPZ.report('):-1])), 1)[1]
+H.L.execute('MPZ.sBase = [[%s/]] MPZ.N.file_write = py_write MPZ.N.fsize = py_size MPZ.N.js_push = py_push' % H.data.replace('\\', '/'))
+lob = open(os.path.join(HERE, 'dev', 'lobby.lua'), encoding='utf8').read(); a = lob.index('local tEsc'); b = lob.index('B.Json = json')
+H.L.execute('do local type, pairs, ipairs, tostring, string, table, global = type, pairs, ipairs, tostring, string, table, _G ' + lob[a:b] + ' MPZ.Lobby.Json = json end')
+H.L.execute('MPZ.Link.tPeers = {}')   # (the other players' way is tested above)
+def game_report(to=None):
+    res = os.path.join(ROOT, 'res2.txt')
+    if os.path.exists(res): os.remove(res)
+    subprocess.run([EXE, '--game-report', '--game', H.dir, '--data', H.data, '--report-to', to or 'http://127.0.0.1:%d' % srv.server_port, '--result', res], timeout=60)
+    return open(res, encoding='utf8').read()
+last = lambda: H.pushed[-1] if H.pushed else {}
+H.dll('mpz_report', 1)
+H.L.execute('MPZ.Report.Open()'); run([H], lambda: last().get('text', '').startswith('Dans le rapport'), 5)
+check('formulaire : ouvert dans le jeu, journaux prets, rien pour le launcher', last().get('open') is True and last().get('step') == 'write' and not H.report('players.txt'), H.pushed)
+check('formulaire : le launcher n\'a rien a prendre', game_report() == 'none')
+H.L.execute('MPZ.Report.Close()'); run([H], lambda: False, 1)
+check('formulaire ferme : abandonne, rien n\'est envoye', not H.report('players.txt') and H.L.eval('MPZ.Report.tHeld') is None and game_report() == 'none')
+H.L.execute('MPZ.Report.Send("trop tard")'); check('ferme : un envoi ne fait plus rien', not H.report('players.txt'))
+open(os.path.join(H.data, 'out.log'), 'a', encoding='utf8').write('\n'.join(['[1] LOBBY names: Hote|Zoé|Al|Player|host', '[1] LOBBY MPAncien joined the game', '[1] LOBBY Al left the game.', '[1] LOBBY Player loading the zoo, the game goes on.', '[1] COOP Al Player host zoe',
+    '[1] SESSION start role=host version=0.5.16 park=Le zoo de Gertrude', '[1] COOP recv SET|park|SetParkName|-|sChez Gertrude', '[1] COOP recv PLACE|1|x|T;s13:SetTextOnSign;s8:Gertrude', '[1] LINK recv CHAT|Zoé|bonjour', '[1] COOP fin normale']) + '\n')
+got.clear(); WHAT = 'Zoé a posé un "enclos" \\n | et tout\nrecharge MPAncien'
+H.L.execute('MPZ.Report.Open()'); H.L.globals().WHAT = WHAT; H.L.execute('MPZ.Report.Send(WHAT)')
+check('envoi clique avant la fin : attend les journaux', last().get('step') == 'sending')
+run([H], lambda: H.report('players.txt'), 5); NOW[0] += 9; run([H], lambda: last().get('step') == 'over', 5)
+check('launcher ferme : dit dans le jeu, le rapport attend', "n'est pas ouvert" in last().get('text', '') and H.report('players.txt'), H.pushed[-2:])
+r = game_report(); check('le launcher l\'envoie sans fenetre', r == 'sent|https://github.com/dkdknight/MPZoo/issues/1', r)
+run([H], lambda: last().get('kind') == 'ok', 5); check('le jeu dit que c\'est envoye, avec le numero', last().get('kind') == 'ok' and 'numéro 1 ' in last()['text'], last())
+check('envoye une seule fois', game_report() == 'none' and not H.report('players.txt'))
+z = zipfile.ZipFile(__import__('io').BytesIO(got['zip'])); f2 = {i: z.read(i).decode('utf8') for i in z.namelist()}; me = f2['me/out.log']; allz = '\n'.join(f2.values()) + json.dumps(got['head'], ensure_ascii=False)
+check('anonyme : ni noms des joueurs, ni nom du zoo, ni textes', not [x for x in ['Zoé', 'zoe ', 'MPAncien', 'Gertrude', 'Hote'] if x in allz.replace('COOP Al Player host zoe', '')], [x for x in ['Zoé', 'MPAncien', 'Gertrude', 'Hote'] if x in allz])
+check('anonyme : chaque joueur garde le meme numero', 'LOBBY names: Player 1|Player 2|Player 3|Player 4|Player 5' in me and 'LOBBY Player 3 left the game.' in me and 'LOBBY Player 4 loading' in me and 'CHAT|Player 2|' in me and 'LOBBY Player 6 joined' in me, me[-700:])
+check('anonyme : le reste du journal est intact', 'COOP Al Player host zoe' in me and 'role=host version=0.5.16 park=<zoo>' in me and 'COOP fin normale' in me, me[-700:])
+check('le texte du joueur arrive entier, sans les noms', 'Player 2 a posé un "enclos" \\n | et tout\nrecharge Player 6' in got['head']['body'].replace('\r', ''), got['head']['body'])
+# refused by the service: said in the game
+H.L.execute('MPZ.Report.Open() MPZ.Report.Send("encore")'); run([H], lambda: H.report('players.txt'), 5); r = game_report()
+run([H], lambda: last().get('step') == 'over', 5); check('refus du service : dit dans le jeu, a finir apres', r.startswith('unfinished|trop de rapports') and last().get('kind') == 'warn' and 'Rien n\'est perdu' in last()['text'], (r, last()))
+# closed while it leaves: told in the chat
+H.L.execute('MPZ.Report.Open() MPZ.Report.Send("x") MPZ.Report.Close()'); run([H], lambda: H.report('players.txt'), 5); n0 = len(H.said); got.clear(); game_report(); run([H], lambda: len(H.said) > n0, 5)
+check('ferme pendant l\'envoi : le resultat est dit dans la discussion', len(H.said) == n0 + 1 and 'envoyé' in H.said[-1], H.said[-2:])
+check('service distant refuse en ligne de commande', game_report('http://exemple.org') == 'refused address')
 srv.shutdown()
 # the test console: this PC only, unless console_lan.txt is there
 import socket

@@ -92,6 +92,17 @@ var css = [
 '#mpz_panel .mpz-title{font-size:2.1vh;}',
 '#mpz_panel .mpz-body{padding:1.4vh 1.6vh;}',
 '#mpz_toasts{position:absolute;right:1.6vh;top:15.5vh;width:46vh;z-index:88000;display:flex;flex-direction:column;}',
+'#mpz_rep{position:absolute;left:0;top:0;width:100vw;height:100vh;z-index:90500;display:flex;align-items:center;justify-content:center;background-color:rgba(18,32,22,0.62);}',
+'#mpz_rep .mpz-win{width:100vh;height:auto;}',
+'#mpz_rep .mpz-body{flex:0 0 auto;}',
+'.mpz-area{font-family:inherit;height:20vh;padding:1vh 1.2vh;margin:1.2vh 0 1.4vh 0;resize:none;line-height:2.6vh;}',
+'.mpz-ok2{background-color:#cfe3b9;color:#3d5a2a;}',
+'.mpz-warn2{background-color:#f3d9b0;color:#7a4d12;}',
+'.mpz-safe{background-color:#dfeccf;color:#3d5a2a;border-radius:1vh;padding:1vh 1.6vh;margin-bottom:1.4vh;font-size:1.7vh;}',
+'.mpz-tick{display:flex;flex-direction:row;align-items:flex-start;margin-bottom:1.6vh;}',
+'.mpz-tickbox{width:2.6vh;height:2.6vh;line-height:2.4vh;flex:0 0 auto;text-align:center;font-weight:bold;border-radius:0.6vh;border:0.25vh solid #8a765c;background-color:#fffaf0;margin-right:1.2vh;}',
+'.mpz-tickbox.mpz-on{background-color:#556b3f;border-color:#556b3f;color:#fbf1da;}',
+'.mpz-tick .mpz-grow{flex:1 1 0;}',
 '.mpz-toast{background-color:rgba(251,241,218,0.95);color:#5b4633;border-radius:1.2vh;border:0.25vh solid #e4d3a8;padding:0.9vh 1.3vh;margin-bottom:0.8vh;font-size:1.8vh;}'
 ].join('\n');
 
@@ -134,6 +145,7 @@ function toast(text) {
 function shut() {
   var game = S.where === 'game', was = game ? panelOpen && !!S.role : opened;
   if (game) { panelOpen = false; if (was) send('panel', '0'); } else { opened = false; if (was) send('shut'); }
+  if (rep.open) { repShut(); return true; }
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // (or the keys would still go to a hidden field)
   paint();
   return was;
@@ -278,7 +290,7 @@ var quitArmed = 0;
 var bStopWait = btn('mpz-sec', T('Ne plus attendre', 'Stop waiting'), function () { send('stopwait'); });
 bStopWait.className += ' mpz-small';
 var bReport = btn('mpz-sec', T('Signaler un problème', 'Report a problem'), function (ev, b) {
-  send('report'); off(b, true); setTimeout(function () { off(b, false); }, 60000);
+  send('report');
 });
 bReport.className += ' mpz-small';
 var bQuit = btn('mpz-warn', '', function () {
@@ -294,6 +306,42 @@ var panel = h('div', null, null, h('div', 'mpz-head', null, panTitle, panX), h('
 panel.id = 'mpz_panel';
 panState.style.marginBottom = '1.2vh';
 var toasts = h('div'); toasts.id = 'mpz_toasts';
+
+// ---------------------------------------------------------------- "Report a problem", over the game (report.lua says what it is in)
+var rep = { open: false, step: 'write', agree: false };
+var repRoot = h('div'); repRoot.id = 'mpz_rep';
+var repText = h('textarea', 'mpz-in mpz-area');
+repText.maxLength = 3000;
+['keydown', 'keyup', 'keypress'].forEach(function (n) { repText.addEventListener(n, function (ev) { ev.stopPropagation(); }); });
+var repAsk = h('div', null, T('Que s\'est-il passé ? Dites ce que vous faisiez juste avant, et ce que les autres joueurs ont vu.', 'What happened? Say what you were doing just before, and what the other players saw.'));
+var repSay = h('div', 'mpz-box');
+var repSafe = h('div', 'mpz-safe', T('Toutes les données envoyées sont automatiquement anonymisées : adresses IP, identifiants Steam, noms de compte, noms des joueurs, nom du zoo et discussion sont retirés avant l\'envoi.',
+  'All the data sent is anonymised automatically: IP addresses, Steam IDs, account names, players\' names, the zoo\'s name and the chat are taken out before it is sent.'));
+var repBox = h('div', 'mpz-tickbox');
+var repTick = h('div', 'mpz-tick', null, repBox, h('div', 'mpz-grow mpz-small', T('J\'accepte que ce rapport soit public : sur GitHub, tout le monde pourra lire mon message, et télécharger les journaux anonymisés de tous les joueurs pendant 60 jours. Je n\'y écris rien de personnel.',
+  'I agree that this report is public: on GitHub, anyone will be able to read my message, and to download every player\'s anonymised logs for 60 days. I write nothing personal in it.')));
+repTick.addEventListener('click', function () { rep.agree = !rep.agree; repPaint(); });
+var repSend = btn('', T('Envoyer le rapport', 'Send the report'), function () { if (rep.agree && rep.step === 'write') { repText.blur(); send('reportsend', repText.value.replace(/[\u001e\u001f]/g, ' ')); } });
+var repClose = btn('mpz-sec', '', repShut);
+var repX = h('div', 'mpz-x', '×');
+repX.addEventListener('click', repShut);
+repRoot.appendChild(h('div', 'mpz-win', null, h('div', 'mpz-head', null, h('div', 'mpz-title mpz-grow', T('Signaler un problème', 'Report a problem')), repX),
+  h('div', 'mpz-body', null, repAsk, repText, repSay, repSafe, repTick, h('div', 'mpz-row', null, repSend, h('div', 'mpz-grow'), repClose))));
+repClose.style.marginRight = '0';
+function repPaint() {
+  var w = rep.step === 'write';
+  show(repRoot, rep.open);
+  show(repAsk, w); show(repText, w); show(repSafe, w); show(repTick, w); show(repSend, w);
+  repBox.className = 'mpz-tickbox' + (rep.agree ? ' mpz-on' : ''); repBox.textContent = rep.agree ? '✓' : '';
+  off(repSend, !rep.agree);
+  repSay.textContent = rep.text || '';
+  repSay.className = 'mpz-box' + (rep.kind === 'ok' ? ' mpz-ok2' : rep.kind === 'warn' ? ' mpz-warn2' : rep.kind === 'err' ? ' mpz-err' : '');
+  repClose.textContent = w ? T('Annuler', 'Cancel') : T('Fermer', 'Close');
+}
+function repShut() {
+  if (!rep.open) return;
+  rep.open = false; rep.agree = false; repText.blur(); send('reportshut'); repPaint();
+}
 
 // ---------------------------------------------------------------- everything shown according to the state
 function linkText() {
@@ -409,11 +457,19 @@ window.MPZ = {
   saves: function (l) { saves = l || []; paintSaves(); },
   chat: function (c) { addLine(c); },
   close: shut,
+  report: function (r) {
+    var was = rep.open;
+    for (var k in r) rep[k] = r[k];
+    if (rep.step === 'over' && rep.kind === 'ok') repText.value = '';   // (kept until then: closed by mistake, it is still there)
+    if (!was && rep.open) rep.agree = false;
+    repPaint();
+    if (!was && rep.open && rep.step === 'write') setTimeout(function () { repText.focus(); }, 50);
+  },
   open: function (keep) { opened = true; send('open', keep ? 'keep' : ''); paint(); }
 };
 var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
-document.body.appendChild(root); document.body.appendChild(tog); document.body.appendChild(panel); document.body.appendChild(toasts);
-paint(); paintSaves();
+document.body.appendChild(root); document.body.appendChild(tog); document.body.appendChild(panel); document.body.appendChild(toasts); document.body.appendChild(repRoot);
+repPaint(); paint(); paintSaves();
 cardFast = setInterval(card, 50); card(); setInterval(card, 500);
 send('hello');
 return 'installed';

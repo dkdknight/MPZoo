@@ -437,6 +437,11 @@ tUi.shut = function() B.bOpen = false B.tShut = now() end
 tUi.panel = function(s) B.bPanel = s == "1" if not B.bPanel then B.tShut = now() end end
 -- Escape was pressed in the game -> true: it closed the window (or the page just did, with that same press)
 B.Escape = function()
+  if MPZ.Report and MPZ.Report.bForm then   -- the report's form is over the panel: it alone closes
+    push("MPZ.close()")
+    B.tShut = now()
+    return true
+  end
   if B.bAtMenu and B.bOpen or not B.bAtMenu and B.bPanel and link().sRole then
     B.bOpen, B.bPanel, B.tShut = false, false, now()
     push("MPZ.close()")
@@ -464,7 +469,9 @@ tUi.stopwait = function() local K = link() if K.sRole == "host" and K.StopWaitin
   local n = K.StopWaiting("the host stopped waiting")
   if n > 0 then sys(T("Vous avez arrêté d'attendre : la partie reprend. Les joueurs écartés pourront revenir.", "You stopped waiting: the game goes on. The players left out can come back.")) end
 end end
-tUi.report = function() if MPZ.Report then L("report -> " .. tostring(MPZ.Report.Start("panel"))) end end
+tUi.report = function() if MPZ.Report then L("report -> " .. tostring(MPZ.Report.Open())) end end
+tUi.reportsend = function(s) if MPZ.Report then MPZ.Report.Send(s) end end
+tUi.reportshut = function() B.tShut = now() if MPZ.Report then MPZ.Report.Close() end end
 tUi.resync = function() if link().sRole then sys(T("Resynchronisation demandée.", "Resynchronisation requested.")) L("resync -> " .. tostring(link().Resync("asked by the button"))) end end
 tUi.hello = function() MPZ.Menu.OnPage("hello") end
 tUi.card = function() MPZ.Menu.OnPage("card") end
@@ -606,6 +613,13 @@ B.Tick = function()
     setPhase("game")
     if K.sRole == "host" then B.SendState() end
   end
+  -- the players' names, for the launcher alone: it puts "Player 1", "Player 2"... in their place before a report leaves (Names in Report.cs)
+  if K.sRole then
+    local s = B.Name()
+    for _, g in ipairs(guestList()) do s = s .. "|" .. g.sName end
+    if K.sRole == "guest" then s = s .. "|" .. (B.sHostName or "") for _, g in ipairs(B.tOthers or {}) do s = s .. "|" .. g.sName end end
+    if s ~= B.sNamesSaid or t - (B.tNamesSaid or 0) > 600 then B.sNamesSaid, B.tNamesSaid = s, t L("names: " .. s) end
+  end
   -- 3. an invitation accepted in Steam (asked every second)
   if N.steam and (B.nTick % 60) == 0 and (B.bAtMenu or K.sRole) then
     local ok, m = pcall(N.steam, 6)
@@ -625,6 +639,7 @@ end
 -- the page was (re)installed: it knows nothing yet
 B.PageReset = function()
   B.sPushed, B.bPanel, B.bOpen = nil, false, false
+  if MPZ.Report then pcall(MPZ.Report.Close) end
   for _, c in ipairs(B.tChat) do push("MPZ.chat(" .. json(c) .. ")") end
 end
 return "lobby ready"

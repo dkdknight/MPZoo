@@ -1,12 +1,16 @@
 # Changelog
 
-## 0.5.16 - the trade center opened again at once
+## 0.5.16 - the trade center opened again at once, reports written in the game
 
 - **The game no longer stops when the trade center is opened again just after it was closed.** In 0.5.15, a player who came back to the zoo and opened the trade center
   again within about three seconds (an animal bought, and not sent to the zoo) had an error in the game's own screen, and the game stopped. The trade center now opens once
   the return to the zoo is over, three seconds later at most in an ordinary zoo.
 - **One animal counted twice no longer makes a guest load the zoo.** When a guest's game had two animals under one name, or one without a name yet, its count was not the host's
   while the two lists of animals were the same: nothing was put right, and the whole zoo was asked for. Each name is counted once now, and a copy made twice is taken away.
+- **Report a problem opens in the game.** The button of the MPZoo panel now shows its window over the zoo: write what happened, agree, send, and the game says when the report has
+  left. The launcher sends it in the background and no longer has to be looked for behind the game. If it is closed, the report waits and leaves as soon as MPZoo.exe is opened.
+- **Everything sent in a report is anonymised.** The players' names and the zoo's name used to stay in the logs: "Player 1", "Player 2" stand in their place now, in the logs and in
+  the message, and the texts of signs are taken out. IP addresses, Steam IDs, account names and the chat were taken out already. Both windows say so.
 
 ## 0.5.15 - only the player who needs the zoo loads it
 

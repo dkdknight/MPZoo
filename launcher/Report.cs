@@ -17,7 +17,8 @@ namespace MPZoo
     /// The mod gathers the other players' logs (report.lua): the launcher asks for them with the file MPZoo\report.ask, or the
     /// player clicked the button of the game's panel; MPZoo\report\players.txt, written last, says they are there.
     /// Every log was cleaned on its own PC before it left it (mpz_report in mpzoo.c); everything is cleaned once more here:
-    /// addresses, Steam IDs, account and PC names, e-mail addresses, the players' chat.
+    /// addresses, Steam IDs, account and PC names, e-mail addresses, the players' chat, and here only the players' names ("Player 1" is
+    /// the one who reports), the zoo's name and what was written on signs: nobody is named in what becomes public.
     /// With a report service (reporturl in launcher.ini, or DefaultService) the zip goes there and the service opens the issue
     /// itself (same request as MPFever's: POST /api/report), with a key that stays there. Without one, or when it does not take
     /// the report, the browser opens a new issue, already written, and the Explorer shows the zip to drop into it.</summary>
@@ -63,7 +64,31 @@ namespace MPZoo
         /// <summary>The mod read the request (it removes the file); a mod that does not run leaves it there.</summary>
         public static bool AskTaken(string data) { try { return !File.Exists(AskFile(data)); } catch { return false; } }
         public static void AskForget(string data) { try { File.Delete(AskFile(data)); } catch { } }
-        public static bool Ready(string data) { try { return File.Exists(ReadyFile(data)) && new FileInfo(ReadyFile(data)).Length > 0; } catch { return false; } }
+        public static bool Ready(string data) { try { return File.Exists(ReadyFile(data)) && new FileInfo(ReadyFile(data)).Length > 0 && FromGame(data) == null; } catch { return false; } }
+
+        /// <summary>A report written in the game's own form, which the player agreed to send: its number there and the player's words.</summary>
+        public sealed class Form { public string Id = "", What = ""; }
+        public static Form FromGame(string data)
+        {
+            try
+            {
+                if (!File.Exists(ReadyFile(data))) return null;
+                string id = null, what = "";
+                foreach (var line in File.ReadAllLines(ReadyFile(data), Encoding.UTF8))
+                {
+                    if (line.StartsWith("what|")) what = Regex.Replace(line.Substring(5), @"\\(.)", m => m.Groups[1].Value == "n" ? "\n" : m.Groups[1].Value);
+                    else if (line.StartsWith("send|")) id = line.Substring(5);   // (written last: without it the file is not whole)
+                }
+                return id != null && Regex.IsMatch(id, @"^[\w-]{1,40}$") ? new Form { Id = id, What = what } : null;
+            }
+            catch { return null; }
+        }
+        /// <summary>Tells the game's form what became of its report: sending, ok (with the issue's number), unfinished.</summary>
+        public static void Tell(string data, string id, string state, string issue = "")
+        {
+            var n = Regex.Match(issue ?? "", @"/issues/(\d{1,9})$");
+            try { File.WriteAllText(Path.Combine(data, "report_answer.lua"), "return { id = \"" + id + "\", state = \"" + state + "\"" + (n.Success ? ", issue = " + n.Groups[1].Value : "") + " }\n", new UTF8Encoding(false)); } catch { }
+        }
         /// <summary>What was gathered was sent, or refused by the player: it is not offered again.</summary>
         public static void Forget(string data)
         {
@@ -119,6 +144,65 @@ namespace MPZoo
             return Mail.Replace(s, "<e-mail>");
         }
 
+        // ---- the players' names
+
+        // who was in the game, as the mod writes it; and, in logs of 0.5.15 and before, the messages that name a player
+        static readonly Regex NamesLine = new Regex(@"LOBBY names: ([^\r\n]+)");
+        static readonly Regex Told = new Regex(@"LOBBY (.{1,40}?) (?:joined the game|is back in the game|left the game\.|was disconnected[: ]|could not join: |connected again: |brought animals |is preparing a problem report|a rejoint la partie|est de retour dans la partie|a quitté la partie\.|a été déconnecté[ :]|n'a pas pu rejoindre : |s'est reconnecté |a ramené des animaux |prépare un rapport de problème)");
+        static readonly Regex Said = new Regex(@"CHAT\|([^|\r\n]{1,40})\|");
+        static readonly Regex NameLines = new Regex(@"LOBBY |REPORT |CHAT\|");
+        // names that are also words of the logs: only taken out where a player is named
+        static readonly HashSet<string> Words = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "host", "guest", "link", "coop", "lobby", "zoo", "player", "players", "animal", "animals", "true", "false", "nil", "peer", "recv", "send", "session", "state", "steam", "game", "report", "joueur", "invité", "hôte", "mpzoo", "set", "staff", "start" };
+        // what the players typed: the zoo's name, the texts of signs, the names they give
+        static readonly Regex Typed = new Regex(@"((?:SetTextOnSign|SetAnimalMemorialDedication|SetAnimalMemorialName|SetParkName|animals\W{1,3}SetName)\b)[^\r\n]+");
+        static readonly Regex Park = new Regex(@"(SESSION start [^\r\n]*? park=)[^\r\n]*");
+
+        /// <summary>Every player named in these logs, with the name the report gives: Player 1 is the one who reports.</summary>
+        public static List<KeyValuePair<string, string>> Names(Gathered g, IEnumerable<string> logs)
+        {
+            var l = new List<string>();
+            Action<string> add = n => { n = (n ?? "").Trim(); if (n != "" && n != "MPZoo" && !Regex.IsMatch(n, @"^Player \d+$") && !l.Contains(n)) l.Add(n); };
+            add(g.Me);
+            if (l.Count == 0) l.Add("");   // (Player 1 stays the one who reports)
+            foreach (var p in g.Players) if (p.Name != "host") add(p.Name);
+            foreach (var text in logs)
+            {
+                foreach (Match m in NamesLine.Matches(text)) foreach (var n in m.Groups[1].Value.Split('|')) add(n);
+                foreach (Match m in Told.Matches(text)) add(m.Groups[1].Value);
+                foreach (Match m in Said.Matches(text)) add(m.Groups[1].Value);
+            }
+            // the longest first: "Bob" is also in "Bob le grand"
+            return l.Select((n, i) => new KeyValuePair<string, string>(n, "Player " + (i + 1))).Where(p => p.Key != "").OrderByDescending(p => p.Key.Length).ToList();
+        }
+        static string NoNames(string s, List<KeyValuePair<string, string>> names, bool log)
+        {
+            if (log) { s = Park.Replace(s, "$1<zoo>"); s = Typed.Replace(s, "$1 <text>"); }
+            // all at once: a name put in place of another is not read again ("Player" is also a player's name)
+            var all = OneOf(names.Select(p => p.Key));
+            var sure = OneOf(names.Select(p => p.Key).Where(n => n.Length >= 3 && !Words.Contains(n)));
+            if (all == null) return s;
+            MatchEvaluator to = m => names.First(p => string.Equals(p.Key, m.Value, StringComparison.OrdinalIgnoreCase)).Value;
+            return Regex.Replace(s, @"[^\r\n]+", line =>
+            {
+                var m = log ? NameLines.Match(line.Value) : Match.Empty;
+                int i = m.Success ? m.Index + m.Length : 0;   // (the line's own mark stays)
+                var r = m.Success ? all : sure;
+                return r == null ? line.Value : line.Value.Substring(0, i) + r.Replace(line.Value.Substring(i), to);
+            });
+        }
+        static Regex OneOf(IEnumerable<string> names)
+        {
+            var l = names.Select(Regex.Escape).ToList();
+            return l.Count == 0 ? null : new Regex(@"(?<![\p{L}\p{Nd}_])(?:" + string.Join("|", l) + @")(?![\p{L}\p{Nd}_])", RegexOptions.IgnoreCase);
+        }
+
+        static string Whole(string file)
+        {
+            try { using (var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), new UTF8Encoding(false))) return r.ReadToEnd(); } catch { return ""; }
+        }
+        static List<KeyValuePair<string, string>> NamesIn(string data, Gathered g) =>
+            Names(g, new[] { Path.Combine(data, "out.log"), Path.Combine(data, "out.old.log") }.Concat(g.Players.Where(p => p.File != "").Select(p => Path.Combine(data, "report", p.File))).Select(Whole));
+
         /// <summary>This PC's own words to take out: account and PC names, and from config.lua the password and a host given by name.</summary>
         static List<string> Hidden(string data)
         {
@@ -133,9 +217,6 @@ namespace MPZoo
                 }
             }
             catch { }
-            // a player whose name in the game is the account's name keeps it: it is the name the others see
-            var me = Read(data).Me;
-            l.RemoveAll(x => string.Equals(x, me, StringComparison.OrdinalIgnoreCase));
             return l;
         }
 
@@ -156,6 +237,13 @@ namespace MPZoo
 
         // ---------------------------------------------------------------- the zip
 
+        static string Alias(string name, List<KeyValuePair<string, string>> names) { foreach (var p in names) if (p.Key == (name ?? "").Trim()) return p.Value; return name == "host" ? name : "Player"; }
+        static Gathered Named(Gathered g, List<KeyValuePair<string, string>> names)
+        {
+            var r = new Gathered { Me = "Player 1", Role = g.Role, Phase = g.Phase };
+            r.Players.AddRange(g.Players.Select(p => new Player { File = p.File, State = p.State, Name = Alias(p.Name, names) }));
+            return r;
+        }
         static string Safe(string name)
         {
             var s = Regex.Replace(name ?? "", @"[^\p{L}\p{Nd} _\-]", "_").Trim();
@@ -211,7 +299,7 @@ namespace MPZoo
             return s == "" ? "Problem report (MPZoo " + Updater.Version + ")" : s;
         }
         /// <summary>The issue's title, cleaned like its text.</summary>
-        public static string Title(string data, string what) => Title(Clean(what, Hidden(data)));
+        public static string Title(string data, string what) => Title(Clean(NoNames(what ?? "", NamesIn(data, Read(data)), false), Hidden(data)));
 
         /// <summary>At most max characters, never half of a surrogate pair.</summary>
         static string Cut(string s, int max) => s.Length <= max ? s : s.Substring(0, char.IsHighSurrogate(s[max - 1]) ? max - 1 : max);
@@ -221,6 +309,7 @@ namespace MPZoo
         {
             var g = Read(data);
             var hide = Hidden(data);
+            var names = NamesIn(data, g);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(zip)));
             using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
             {
@@ -229,7 +318,7 @@ namespace MPZoo
                 {
                     if (!File.Exists(file)) return;
                     string text;
-                    try { text = Clean(Tail(file, MaxFile), hide); } catch (Exception e) { name += ".error.txt"; text = Clean(e.Message, hide); }
+                    try { text = Clean(NoNames(Tail(file, MaxFile), names, true), hide); } catch (Exception e) { name += ".error.txt"; text = Clean(e.Message, hide); }
                     put(name, text);
                 };
                 add("me/out.log", Path.Combine(data, "out.log"));
@@ -237,11 +326,11 @@ namespace MPZoo
                 var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var p in g.Players.Where(p => p.File != "" && p.State == "ok"))
                 {
-                    var n = Safe(p.Name);
-                    for (int i = 2; !used.Add(n); i++) n = Safe(p.Name) + "-" + i;
+                    string who = Safe(Alias(p.Name, names)), n = who;
+                    for (int i = 2; !used.Add(n); i++) n = who + "-" + i;
                     add("players/" + n + "/out.log", Path.Combine(data, "report", p.File));
                 }
-                put("report.txt", Clean(Summary(gameDir, g, what), hide) + "\r\nTaken out of every log: addresses, Steam IDs, Windows account and PC names, e-mail addresses, the players' chat. The players' names in the game stay.\r\n");
+                put("report.txt", Clean(Summary(gameDir, Named(g, names), NoNames(what ?? "", names, false)), hide) + "\r\nTaken out of every log: addresses, Steam IDs, Windows account and PC names, e-mail addresses, the players' chat and names (Player 1 made this report), the zoo's name, the texts of signs.\r\n");
             }
         }
 
@@ -249,7 +338,9 @@ namespace MPZoo
         public static string Body(string gameDir, string data, string what)
         {
             var hide = Hidden(data);
-            return Clean(Summary(gameDir, Read(data), Regex.Replace(Clean(what ?? "", hide), @"@(?=\w)", "@\u200B")), hide);
+            var g = Read(data);
+            var names = NamesIn(data, g);
+            return Clean(Summary(gameDir, Named(g, names), Regex.Replace(Clean(NoNames(what ?? "", names, false), hide), @"@(?=\w)", "@\u200B")), hide);
         }
 
         public static string NewZipPath()

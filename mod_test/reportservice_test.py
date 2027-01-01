@@ -142,8 +142,8 @@ try:
     check('ni discussion, ni mot de passe, ni adresse, ni fichier de plantage', not any(x in everything for x in ['secret-du-chat', 'motdepasse', '81.2.69.142']) and not any('dmp' in x for x in z), list(z))
     low = me.lower(); check('hote rejoint : aucun nom ni adresse dans le journal', not any(x in low for x in ['dyndns', 'chez-moi', 'maison', 'ddns', 'zoo-de-lea', 'no-ip', 'duckdns', 'autre', 'hopto', 'dernier', '7656119']), me)
     check('hote rejoint : le reste de la ligne est intact', all(x in me for x in ['LINK connect <host>:47800 -> 1', 'LINK connect <host>:47801 -> 0', 'LOBBY trying <host>\n', 'LOBBY trying Steam\n', 'LINK connect <public ip>:47800 -> 1', 'LINK connect <host> -> 1', 'invitation: steam:,<public ip>:47800,<host>:5\n', 'LINK peer 1 connected']), me)
-    for f in ('me/out.old.log', 'players/Alice/out.log'): check('le meme nettoyage dans ' + f, z[f] == me)
-    b = p['head']['body']; check('noms des joueurs entre accents graves', '`Alice`, `@octocat`, `@robot` (`left`)' in b, b)
+    for f in ('me/out.old.log', 'players/Player 2/out.log'): check('le meme nettoyage dans ' + f, z[f] == me)
+    b = p['head']['body']; check('aucun nom de joueur dans le message', '`Player 2`, `Player 3`, `Player 4` (`left`)' in b and not any(x in everything for x in ['alice', 'octocat', '@robot']), b)
     cli('b.zip', 'demandez a @quelquun, moi@exemple.fr', URL); b = Fake.posts[-1]['head']['body']; check('un @nom ecrit par le joueur ne notifie personne, une adresse est masquee', '@\u200bquelquun' in b and '<e-mail>' in b and 'exemple.fr' not in b, b)
     m = len(Fake.posts)
     for a in [None, '', '0', 'https://exemple.org', 'http://exemple.org', 'https://127.0.0.1.exemple.org', 'http://127.0.0.1@exemple.org', 'http://127.0.0.2:5', 'file:///c:/x']:
@@ -152,11 +152,11 @@ try:
     # the window
     r = case(shot=SHOTS and os.path.join(SHOTS, 'fr_sent_'))
     check('fenetre : case non cochee, bouton inactif, rien ne part', r['tick'] and not r['ticked'] and not r['before'] and not r['early'], r)
-    check('fenetre : dit public, GitHub, 60 jours, et le texte tient', all(x in r['tickText'] for x in ['public', 'GitHub', '60 jours', 'tout le monde', 'noms des joueurs', 'journaux de tous les joueurs']) and r['fits'], r['tickText'])
+    check('fenetre : dit public, GitHub, 60 jours, et le texte tient', all(x in r['tickText'] for x in ['public', 'GitHub', '60 jours', 'tout le monde', 'journaux anonymisés de tous les joueurs']) and r['fits'], r['tickText'])
     check('fenetre : voir le contenu possible avant', r['look'] and r['looked'] == 1, r)
     check('fenetre : case cochee, envoye une fois, page de l\'issue ouverte', r['after'] and r['done'] and r['pages'] == [ISSUES + '/12'] and len(Fake.posts) == 1 and Fake.gets == ['/api/health'] and Fake.posts[0]['head']['project'] == 'mpzoo', (r, Fake.gets))
     r = case(tick=False); check('sans la case : rien ne part, pas meme la question au service', not r['done'] and not Fake.posts and not Fake.gets and not r['pages'], r)
-    r = case(fr=False, shot=SHOTS and os.path.join(SHOTS, 'en_sent_')); check('fenetre en anglais', all(x in r['tickText'] for x in ['public', 'GitHub', '60 days', 'anyone', "players' names", "every player's logs"]) and r['fits'] and 'Report sent' in r['status'], r)
+    r = case(fr=False, shot=SHOTS and os.path.join(SHOTS, 'en_sent_')); check('fenetre en anglais', all(x in r['tickText'] for x in ['public', 'GitHub', '60 days', 'anyone', "every player's anonymised logs"]) and r['fits'] and 'Report sent' in r['status'], r)
     # the service does not take it
     for name, h in [('sans mpzoo', {'ok': True, 'reports': ['mpfever']}), ('ancien, sans liste', {'ok': True}), ('page illisible', (200, b'<html>')), ('redirection', (302, b'', ))]:
         r = case(h); check('service %s : rien n\'est envoye, a la main' % name, not Fake.posts and by_hand(r, 'ne prend pas'), (r, len(Fake.posts)))
