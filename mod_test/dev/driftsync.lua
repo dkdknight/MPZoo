@@ -48,9 +48,12 @@ local function deadSet()
   for g in pairs(M.tDied or {}) do d[g] = true end
   return d
 end
+-- (each name once, as in the lists below: two animals of one name, or one that has no name yet, made the summaries differ while the lists were the
+-- same. Nothing was put right, and the whole zoo was asked for ten seconds later: 88 and 89 animals, issue 21)
+local function named(id) local g = guidOf(id) g = g ~= nil and tostring(g) or "" return g ~= "" and g or nil end
 local function animals()
-  local r, d = {}, deadSet()
-  for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do local g = tostring(guidOf(id)) if not d[g] then r[#r + 1] = g end end
+  local r, d, tSeen = {}, deadSet(), {}
+  for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do local g = named(id) if g and not d[g] and not tSeen[g] then tSeen[g] = true r[#r + 1] = g end end
   table.sort(r)
   return #r .. "/" .. hash(table.concat(r, ","))
 end
@@ -85,6 +88,7 @@ local function compute(Y)
   t.parts = partsNoOrder(Y)
   if not t.parts then return nil end
   if MPZ.Twin and MPZ.Twin.OneEach then pcall(MPZ.Twin.OneEach) end
+  if MPZ.Twin and MPZ.Twin.NoTwice then pcall(MPZ.Twin.NoTwice) end
   local ok, a = pcall(animals) t.animals = ok and a or "?"
   local ok2, s = pcall(staff) t.staff = ok2 and s or "?"
   t.zones = "-"
@@ -195,7 +199,7 @@ MPZ.Coop.H.DRIFT = function(a)
 end
 local function guids()
   local t, d = {}, deadSet()
-  for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do local g = tostring(guidOf(id)) if not d[g] then t[g] = id end end
+  for _, id in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do local g = named(id) if g and not d[g] then t[g] = id end end
   return t
 end
 MPZ.Coop.H.DRIFTQ = function()

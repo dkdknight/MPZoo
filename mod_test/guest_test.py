@@ -1,6 +1,6 @@
 """One PC only, the other way round: this script is the host, the game of this PC is its guest. It loads the zoo a real host sent (kept by
 solo_test.py record), then the host's animals are born, die and are bought without a load. For what needs a real game but not two.
-  python guest_test.py [mend | soak | relay | out]   (the game of this PC on its main menu; logs/solo_zoo.bin and logs/solo_start.txt there)"""
+  python guest_test.py [mend | soak | relay | out | twice]   (the game of this PC on its main menu; logs/solo_zoo.bin and logs/solo_start.txt there)"""
 import re, sys, time, os, struct, socket, threading
 from tlib import *
 src = open(os.path.join(HERE, 'multi_test.py'), encoding='utf8').read().split('# 1. lobby with three players')[0]
@@ -156,6 +156,26 @@ def desc(g): return val(1, fn("for _, e in pairs(W.animalsDataHelpers:GetAllAnim
 def see(g): return val(1, fn("for _, e in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do if MPZ.GuidOf(e) == '%s' then return table.concat({ tostring(MPZ.Twin.Shown(e)), string.format('%%.2f', tonumber(tostring(A:GetAge(e))) or 0), A:GetName(e), string.format('%%.4f %%.4f', A:GetAppearanceColourValue(e), A:GetAppearancePatternValue(e)), tostring(A:IsAlive(e)), string.format('%%.1f %%.1f', W.transform:CalculateWorldPosition(A:GetAnimalVisual(e)):GetX(), W.transform:CalculateWorldPosition(A:GetAnimalVisual(e)):GetZ()) }, ';') end end" % g))
 a0 = val(1, LIST).split(','); print('  ', len(a0), 'animaux'); D = {g: desc(g) for g in a0}
 def asked(k): return [x for x in h.got[k:] if x.startswith(('RESYNC|ASK', 'RESYNC|FAILED', 'HANDOFF|ASK'))]
+if 'twice' in sys.argv:
+    # ---- two animals of one name here (issue 21: "animals host 88 here 89"): the lists are the same, and the zoo was asked for
+    READ, N = 'MPZ.Drift.Read()', fn("local n = 0 for _, e in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do n = n + 1 end return n")
+    time.sleep(8); d0 = val(1, READ); n0 = val(1, N); k0 = len(h.got); g = next(g for g in a0 if D[g] not in ('nil', ''))
+    def compare(sec):   # (what a host says of itself every ten seconds; its list when it is asked for)
+        t = time.time(); k = len(h.got); nx = 0
+        while time.time() - t < sec:
+            if time.time() > nx: h.send('DRIFT|%s|1' % d0); nx = time.time() + 10
+            if [x for x in h.got[k:] if x.startswith('DRIFTQ')]: k = len(h.got); h.send('DRIFTA|%s|' % ','.join(a0))
+            time.sleep(0.3)
+    compare(35); check('zoos pareils : rien n\'est demande', not asked(k0), asked(k0)); k0 = len(h.got)
+    # the names of the animals, looked at each frame while one is made
+    lua(1, W + "MPZ.tNames = { nNone = 0, nTwo = 0 } MPZ.bNames = true MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function() while MPZ.bNames do local t = {} for _, e in pairs(W.animalsDataHelpers:GetAllAnimalEntities() or {}) do local v = tostring(MPZ.GuidOf(e) or '') if v == '' then MPZ.tNames.nNone = MPZ.tNames.nNone + 1 elseif t[v] then MPZ.tNames.nTwo = MPZ.tNames.nTwo + 1 end t[v] = true end if api.task.YieldFrame() then return end end end) return 1", 3)
+    lua(1, "MPZ.Coop.H.TWICE = function() local e, x = MPZ.Twin.Make([[%s]]) MPZ.sTwice = tostring(e) .. ' ' .. tostring(x) return 'OK|TWICE' end return 1" % D[g], 3); h.send('TWICE|'); time.sleep(3)
+    print('  ', g, 'fait :', val(1, 'MPZ.sTwice'), ' images sans nom', val(1, 'MPZ.tNames.nNone'), ' en double', val(1, 'MPZ.tNames.nTwo'))
+    check('un animal est en double ici', int(val(1, N)) == int(n0) + 1, (n0, val(1, N))); compare(50); lua(1, 'MPZ.bNames = false return 1', 2)
+    check('... le zoo de l\'hote n\'est pas demande', not asked(k0), asked(k0)); check('... le double est parti, l\'autre est la', val(1, N) == n0 and g in val(1, LIST), (n0, val(1, N)))
+    check('... les deux zoos sont pareils', val(1, READ).split('|')[:2] == d0.split('|')[:2], (d0, val(1, READ))); print('  ', val(1, 'MPZ.Twin.nTwice'))
+    check('le jeu tient, sans erreur', h.err is None and alive(1) and val(1, 'MPZ.Coop.tStats.nError') == '0', (h.err, val(1, 'MPZ.Coop.tStats.nError')))
+    h.stop = True; n = sum(1 for r in RES if r[1]); print('%d / %d reussis' % (n, len(RES))); sys.exit(0 if n == len(RES) else 1)
 # the longest frame while an animal is made: what a player would feel
 lua(1, "MPZ.nWorst = 0 MPZ.bWatchF = true local t0 = api.time.GetTotalTimeUnscaled() MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function() while MPZ.bWatchF do local t = api.time.GetTotalTimeUnscaled() if t - t0 > MPZ.nWorst then MPZ.nWorst = t - t0 end t0 = t if api.task.YieldFrame() then return end end end) return 1", 3)
 def worst(): r = val(1, 'string.format("%.0f", MPZ.nWorst * 1000)'); lua(1, 'MPZ.nWorst = 0 return 1', 2); return int(r)

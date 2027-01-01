@@ -37,7 +37,7 @@ guidOf = function(id) return "g" .. id end
 A = { GetDeadAnimalGUIDsForUI = function() return {} end, EntityIDToAnimalGUID = function(_, id) return "g" .. id end, KillAnimal = function(_, id) KILLED[#KILLED + 1] = id end, RemoveAnimal = function() error("removed") end }
 W = { animalsDataHelpers = { GetAllAnimalEntities = function() return LIVE end } } ask = function() ASKED = ASKED + 1 end''')
 i = s.index('MPZ.Coop.H.DRIFTA = function'); g = s.rindex('local function guids', 0, i) if 'local function guids' in s[:i] else None
-code = cut(s, 'local function deadSet()', '\nend\n') + (cut(s[g:], 'local function guids', '\nend\n') if g is not None else '') + cut(s, 'local function sharing()', 'end\n') + cut(s, 'MPZ.Coop.H.DRIFTA = function', '\nend\n')
+code = s[s.index('local function named(id)'):].split('\n')[0] + '\n' + cut(s, 'local function deadSet()', '\nend\n') + (cut(s[g:], 'local function guids', '\nend\n') if g is not None else '') + cut(s, 'local function sharing()', 'end\n') + cut(s, 'MPZ.Coop.H.DRIFTA = function', '\nend\n')
 D.execute(code)
 def drift(): return D.eval('function() return MPZ.Coop.H.DRIFTA({ "DRIFTA", "g1", "g2" }) end')()
 for _ in range(6): drift()

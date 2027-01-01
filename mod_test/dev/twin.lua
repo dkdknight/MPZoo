@@ -406,6 +406,36 @@ T.OneEach = function()
     end
   end
 end
+-- guest: two living animals of one name in its habitats, five seconds apart (one made here, and the host's own or another one made here): one stays.
+-- Nothing else would take the second away: the lists of names are the same in both games.
+T.NoTwice = function()
+  if not guest() then return end
+  local t, tTwo = {}, {}
+  for _, e in pairs(W.animalsDataHelpers:GetAllAnimalEntities(W.animalsDataHelpers.AnimalListType_Habitat) or {}) do
+    local sHere = A:IsAlive(e) and A:EntityIDToAnimalGUID(e)
+    sHere = sHere and tostring(sHere) or ""
+    if sHere ~= "" then local g = T.tName[sHere] or sHere t[g] = t[g] or {} t[g][#t[g] + 1] = { e = e, s = sHere } end
+  end
+  for g, r in pairs(t) do
+    if #r > 1 then
+      tTwo[g] = true
+      if T.tTwo and T.tTwo[g] then
+        local sKeep = r[1].s   -- (one stays, whatever is known of them)
+        for _, x in ipairs(r) do if x.s == T.tHere[g] then sKeep = x.s end end
+        for _, x in ipairs(r) do if x.s == g then sKeep = g end end   -- (the host's own, come with its zoo, has its genes already)
+        for _, x in ipairs(r) do
+          if x.s ~= sKeep and T.tName[x.s] == g then   -- (only what was made here)
+            local ok, err = fTake(x.e)
+            L("animal " .. g:sub(1, 8) .. " was here twice, one goes -> " .. tostring(ok) .. " " .. tostring(err or ""))
+            T.nTwice = (T.nTwice or 0) + 1
+            if sKeep == g then T.tHere[g], T.tDone[g] = nil, true end
+          end
+        end
+      end
+    end
+  end
+  T.tTwo = tTwo
+end
 ---------------------------------------------------------------- those a guest brought
 -- One exchange, which the host alone ends: it takes the price and says NEWC once every animal is made there with its genes, or says NEWX, takes
 -- away what it made, and nothing was paid. Without the genes of all of them nothing starts.

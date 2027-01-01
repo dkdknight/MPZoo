@@ -340,4 +340,22 @@ n1 = S[1].eval('(function() local n = 0 for _, a in pairs(AN) do if not a.bStore
 check('echange abandonne apres coup : l\'animal sorti ici n\'est pas enleve', n1 == n0 + 1, (n0, n1))
 check('... sans jamais rien demander d\'inconnu au jeu', not any(L.eval('STOPPED') for L in S))
 G.execute('MPZ.Twin.Uninstall()'); check('la session finie, plus aucun de ces messages n\'est ecoute', G.eval('MPZ.Coop.H.TWINA') is None)
+# one name twice in the guest's game, or an animal without a name yet: the lists are the same, the zoo was asked for (issue 21: 88 and 89 animals)
+def drift(n=6):
+    for _ in range(n):
+        H.execute('OUT = {}'); H.execute('TICK(110)'); G.execute('TICK(110)')
+        d = [x for x in H.eval('OUT').values() if x.startswith('DRIFT|')]; H.execute('OUT = {}'); G.execute('OUT = {}')
+        for x in d[-1:]: G.eval('GIVE')(x); pump()
+    return d
+H, G = game(1000, False), game(5000, True); WIRE = []
+for L in (H, G): L.execute('MPZ.nDriftStep = 40000 ADD({ g = "old-1", sSpecies = "Lion", nG = 0, bAdult = true, h = %d, x = 5, y = 1, z = 5, col = 0.5, pat = 0.25, sName = "Leo", sGenes = "%s", nAge = 9000 })' % (1900 if L is H else 5900, GENES))
+G.execute('ASK = {} MPZ.Link = { sRole = "guest", Resync = function(s) ASK[#ASK + 1] = s end }')
+d = drift(); check('zoos pareils : rien n\'est demande', d and G.eval('#ASK') == 0, (d, list(G.eval('ASK').values())))
+NEWCOMER = 'ADD({ %ssSpecies = "Lion", nG = 0, bAdult = true, h = 5900, x = 5, y = 1, z = 5, col = 0.5, pat = 0.25, sName = "Leo", sGenes = "", nAge = 9000 })'
+G.execute('MPZ.Twin.Name("made-1", "old-1") ' + NEWCOMER % 'g = "made-1", '); two = named(G); drift()
+check('un animal en double chez l\'invite : le zoo n\'est pas demande', two == ['old-1', 'old-1'] and G.eval('#ASK') == 0, (two, list(G.eval('ASK').values())))
+check('... celui fabrique en trop part, celui de l\'hote reste', named(G) == ['old-1'] and G.eval('(function() for e, x in pairs(AN) do if x.g == "old-1" then return true end end end)()'), named(G))
+G.execute('AN = {} for i = 1, 2 do MPZ.Twin.Name("twin-" .. i, "old-1") end MPZ.Twin.tHere["old-1"] = "gone" ' + NEWCOMER % 'g = "twin-1", ' + ' ' + NEWCOMER % 'g = "twin-2", '); drift()
+check('deux fabriques ici, celui a garder inconnu : il en reste un', named(G) == ['old-1'], named(G))
+G.execute('E0 = ' + NEWCOMER % 'g = "", '); drift(); check('un animal qui n\'a pas encore de nom : le zoo n\'est pas demande, il reste la', G.eval('#ASK') == 0 and G.eval('AN[E0] ~= nil'), list(G.eval('ASK').values()))
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)
