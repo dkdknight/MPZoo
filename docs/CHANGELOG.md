@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.16 - the trade center opened again at once
+
+- **The game no longer stops when the trade center is opened again just after it was closed.** In 0.5.15, a player who came back to the zoo and opened the trade center
+  again within about three seconds (an animal bought, and not sent to the zoo) had an error in the game's own screen, and the game stopped. The trade center now opens once
+  the return to the zoo is over, three seconds later at most in an ordinary zoo. Nothing else changes.
+
 ## 0.5.15 - only the player who needs the zoo loads it
 
 Most of this version was written by [GMoon777](https://github.com/GMoon777) (pull requests 10 to 19).

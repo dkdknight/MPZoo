@@ -5825,11 +5825,14 @@ HD.hookGoing = function()
     local r = prev(self, ...)
     if bStop or not (MPZ.Link and MPZ.Link.sRole) then return r end
     local now = api.time.GetTotalTimeUnscaled
-    MPZ.nGoing = now()
-    local t0, nStill, bAgain = MPZ.nGoing, 0, false
+    -- (MPZ.nGoing is for the loop that reads the messages, and it clears it while the session waits: never counted with here. A host that opened the hub
+    -- again before its return was over had an error in the game's own screen, and its game stopped: issues 20 and 21, 31/12/2026)
+    local t0, nStill, bAgain = now(), 0, false
+    local tLast = t0
+    MPZ.nGoing = t0
     -- (this runs in the loop of the game's own screen: an error in it would leave this player without the hub, and without the screen)
     local function still()
-      local ok, b = pcall(function() return MPZ.Coop.bBusy or HD.tBat or HD.nLater > 0 or MPZ.Link and MPZ.Link.bQuiet or api.undo.IsBusy() or tUndoPrev.IsPreviewingChangeList() end)
+      local ok, b = pcall(function() return MPZ.Coop.bBusy or HD.tBat or HD.nLater > 0 or MPZ.Link and (MPZ.Link.bQuiet or MPZ.Link.bBackFromHub) or api.undo.IsBusy() or tUndoPrev.IsPreviewingChangeList() end)
       if not ok then L("the way to the hub: " .. tostring(b)) return nil end
       return not b
     end
@@ -5837,13 +5840,14 @@ HD.hookGoing = function()
       local b = still()
       if b == nil then break end
       nStill = b and nStill + 1 or 0
-      MPZ.nGoing = now()
+      tLast = now()
+      MPZ.nGoing = tLast
       coroutine.yield()
       -- (the wait was long enough to open a tool again)
       if nStill == 3 and not bAgain and now() - t0 > 0.5 then bAgain, nStill = true, 0 r = prev(self, ...) end
     end
     if nStill < 3 then L("a change is still being made after " .. HD.nGoMost .. " s: the zoo goes into the background all the same")
-    elseif MPZ.nGoing - t0 > 0.5 then L(string.format("the hub waited %.1f s for a change being made", MPZ.nGoing - t0)) end
+    elseif tLast - t0 > 0.5 then L(string.format("the hub waited %.1f s for a change being made, or for the return from the hub to end", tLast - t0)) end
     if MPZ.Link and MPZ.Link.BeforeHub then pcall(MPZ.Link.BeforeHub) end
     return r
   end

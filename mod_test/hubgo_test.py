@@ -34,4 +34,26 @@ def reopened(G, frames):   # a tool opened again during a long wait is closed be
     G[1].execute('NCLOSE = 0 local c = closeAll closeAll = function() NCLOSE = NCLOSE + 1 return c() end LONG = nFrame + 60 local b = api.undo.IsBusy api.undo.IsBusy = function() return nFrame < LONG or b() end goHub(50)'); frames(300)
     reopened.wait, reopened.n = G[1].globals().NWAIT, G[1].globals().NCLOSE
 s = reopened; R.run(1, s); check('after a long wait the tools are closed once more', s.n == 2 and s.wait and s.wait < 200, (s.n, s.wait))
+def twice(who, gap):   # back from the hub, and there again at once: the return ends first (issues 20 and 21)
+    def f(G, frames):
+        g = G[who].globals(); f.t = []
+        G[who].execute('goHub(60)')
+        for _ in range(200):
+            frames(1)
+            if g.AWAY: break
+        for _ in range(200):
+            frames(1)
+            if not g.AWAY: break
+        frames(gap); G[who].execute('NGO = nFrame goHub(60)'); f.early = None
+        for _ in range(460):
+            frames(1)
+            if g.AWAY: f.early = bool(g.MPZ.Link.bBackFromHub); f.wait = g.nFrame - g.NGO; break
+        frames(300); f.end = (bool(g.AWAY), bool(g.MPZ.bFrozen), bool(g.MPZ.Link.bHold)); f.before = g.MPZ.Link.tBeforeHub is not None
+    return f
+for who, nm in ((0, 'the host'), (1, 'a guest')):
+    for gap in (2, 20, 45):
+        s = twice(who, gap); r = R.run(5 + gap, s)
+        check('%s opens the hub again %d frames after its return: once the return is over (%s frames)' % (nm, gap, getattr(s, 'wait', None)), s.early is False and s.wait < 110, (s.early, getattr(s, 'wait', None)))
+        check('... and the session goes on', not any(s.end) and r['state'] == ['idletrue'] * 3, (s.end, r['state']))
+    check('... the animals are listed before the hub for a guest only', s.before == (who == 1), s.before)
 print('%d / %d reussis' % (ok, n)); sys.exit(0 if ok == n else 1)

@@ -761,7 +761,8 @@ local function animalsHere()
   end
   return r
 end
-M.BeforeHub = function()   -- (coop.lua, the last moment this zoo is the one played)
+M.BeforeHub = function()   -- (coop.lua, the last moment this zoo is the one played; only a guest makes use of it: M.Returned)
+  if M.sRole ~= "guest" then M.tBeforeHub = nil return end
   local ok, t = pcall(animalsHere)
   M.tBeforeHub = ok and t or nil
 end
