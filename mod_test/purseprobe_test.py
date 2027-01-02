@@ -65,6 +65,7 @@ if 'path' not in sys.argv:
         if r.rstrip(' ;').endswith('END'): break
     print(r.replace(' ;; ', '\n'))
     check('le jeu revoit son refus des que la caisse change, et debite ensuite', r.count('same frame can=true') == 4, r[-200:])
+lua(1, 'api.world.GetWorldAPIs().money:SetUnlimitedCash(false) return 1', 2)
 # ---- the messages of a guest, the cash of the host nearly empty
 g.sims = []; on = g.on
 def seen(f):
@@ -98,6 +99,7 @@ from path2_test import MSG
 A = (87.47, -297.91, 105.47, -300.97); pm = MSG.split('|'); pm[1] = '%s,%s,%s' % (A[0], val(1, Y % A[:2]), A[1]); pm[2] = '%s,%s,%s' % (A[2], val(1, Y % A[2:]), A[3]); pm = '|'.join(pm)
 for what, s, head in (('un chemin', pm, 'PATH'), ('un batiment', bp, 'BLUEPRINT')):
     put(5000000); r = tell(s, head, 30); rich = 5000000 - cash(); k0 = key[0]; ok = r.startswith('OK|'); print('   %s, riche : %s, %.0f' % (what, r[:120], rich))
+    check('%s : il coute quelque chose' % what, rich > 1000, rich)
     if not ok: check(what + ' : l\'endroit ne va pas, rien n\'est prouve', False, r[:200]); continue
     g.send('UNDO|abc:%d~1' % k0); g.pump(5); put(100); g.sims.clear(); r = tell(s, head, 30); c = cash(); check('%s d\'un invite, 100 en caisse : fait' % what, r.startswith('OK|'), r[:200])
     check('... au meme prix que chez un riche', abs((100 - c) - rich) < max(3000, rich * 0.1), (100 - c, rich))
