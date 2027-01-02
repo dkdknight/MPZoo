@@ -8,7 +8,7 @@ exec(src[src.index('import socket'):])
 g = Fake('Script')
 lua(1, "MPZ.N.js_push([[MPZ.open()]]) return 1", 2); page(1, ('host', test_save(), '')); time.sleep(2); g.connect(); g.pump(2)
 page(1, ('start',)); dt, r = wait(1, "MPZ.Link.State()", 'state=idle session=true', 240, g)
-check('la partie demarre', dt is not None, r)
+check('la partie demarre', dt is not None, r); SY = val(1, 'MPZ.Link.nSyncs')
 if dt is None: sys.exit('no session')
 g.pump(8)
 PROBE = r"""MPZ.sProbe = '' local function L(s) MPZ.sProbe = MPZ.sProbe .. s .. ' ;; ' MPZ.log('PROBE ' .. s) end
@@ -51,7 +51,7 @@ local function run()
   for i, n in ipairs({ 1, -3000 }) do
     if PL:GetPartResourceName(ids[i]) then
       m:SetCash(n) local c = W.editors:CreateUndoOperationsHierarchy() local cp = c:CreateCompositeObject({}) c:AddPartsToCompositeObject(cp, c:StartEditingParts_Scenery({ c:DestroyExistingPart(ids[i]) })) cp:Destroy()
-      local b, p = prev(c, 'delete with ' .. n) lift(c, p, 'delete') L('there ' .. tostring(PL:GetPartResourceName(ids[i])))
+      local b, p = prev(c, 'delete with ' .. n) lift(c, p, 'delete') L('there ' .. tostring((PL:GetPartResourceName(ids[i]))))
     end
   end
   m:SetCash(1000000) L('END')
@@ -91,7 +91,14 @@ c0 = cash(); r = tell('PLACE|800020|%s|%.3f|%.3f|%.3f|0|0|1|0|1|0|1' % (name, x 
 r = tell('DELETE|' + ','.join('%s~%s' % (i, name) for i in ids + [one]), 'DELETE'); check('retires, toujours sans argent', r.startswith('OK|') and there(ids + [one]) == '0', r)
 D = (20 - 476.376251, 2.5, -404 + 27.4977074)
 bp = 'BLUEPRINT|/run/Blueprints/Facilities/NO_Facility_TradeCentre_01.blueprint|%.4f|%.4f|%.4f|0.997664809|0|-0.0683010817|0|1.00000012|0|1|1|%.6f,%.6f,%.6f,0.0683008879,0,0' % (20, 3.477036 + D[1], -404, 386.490601 + D[0], -0.254 + D[1], -14.3740997 + D[2])
-put(100); r = tell(bp, 'BLUEPRINT', 30); check('un batiment d\'un invite, 100 en caisse', r.startswith('OK|'), r[:200]); print('   caisse', cash())
+Y = "(function() local W, V = api.world.GetWorldAPIs(), require('Vector3') local _, d = W.voxelterrain:RayCastAll(V:new(%s, 500, %s), V:new(0, -1, 0), 1000) return 500 - tonumber(tostring(d)) end)()"
+from path2_test import MSG
+A = (87.47, -297.91, 105.47, -300.97); pm = MSG.split('|'); pm[1] = '%s,%s,%s' % (A[0], val(1, Y % A[:2]), A[1]); pm[2] = '%s,%s,%s' % (A[2], val(1, Y % A[2:]), A[3]); pm = '|'.join(pm)
+for what, s, head in (('un chemin', pm, 'PATH'), ('un batiment', bp, 'BLUEPRINT')):
+    put(5000000); r = tell(s, head, 30); rich = 5000000 - cash(); k0 = key[0]; ok = r.startswith('OK|'); print('   %s, riche : %s, %.0f' % (what, r[:120], rich))
+    if not ok: check(what + ' : l\'endroit ne va pas, rien n\'est prouve', False, r[:200]); continue
+    g.send('UNDO|abc:%d~1' % k0); g.pump(5); put(100); g.sims.clear(); r = tell(s, head, 30); c = cash(); check('%s d\'un invite, 100 en caisse : fait' % what, r.startswith('OK|'), r[:200])
+    check('... au meme prix que chez un riche', abs((100 - c) - rich) < max(3000, rich * 0.1), (100 - c, rich))
 g.pump(3); check('la caisse annoncee aux autres n\'a jamais monte', g.sims and max(g.sims) <= 101, (len(g.sims), max(g.sims or [0])))
-check('rien ne reste prete', val(1, 'MPZ.nCashLent') == 'nil')
-r = val(1, 'MPZ.Coop.tStats.nLent'); print('   prets :', r); r = val(1, 'MPZ.Link.State()'); check('la session continue, sans rechargement', 'state=idle session=true syncs=0' in r, r)
+check('rien ne reste prete', val(1, 'tostring(MPZ.nCashLent)') == 'nil')
+r = val(1, 'MPZ.Coop.tStats.nLent'); print('   prets :', r); r = val(1, 'MPZ.Link.State()'); check('la session continue, sans rechargement', 'state=idle session=true' in r and val(1, 'MPZ.Link.nSyncs') == SY, (r, SY))

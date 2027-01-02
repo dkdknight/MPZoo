@@ -3031,13 +3031,13 @@ HD.paid = function()   -- (the change is made, or given up: what was lent is tak
   local m = api.world.GetWorldAPIs().money
   m:SetCash(tonumber(tostring(m:GetCash())) - n)
 end
-HD.pay = function(pt, b, bMine)   -- b: what the game said of this preview (what this player asks itself, an undo, is refused as the game does)
+HD.pay = function(pt, b, bMine, sAsk)   -- (sAsk: the question b answers, CanCommitPreview when it is not said) b: what the game said of this preview (what this player asks itself, an undo, is refused as the game does)
   if b ~= false or bMine or MPZ.bNoLend or MPZ.Coop.From() == 0 or tUndoPrev.IsOnlyTooExpensiveReason(pt) ~= true then return b end
   HD.paid()
   local m = api.world.GetWorldAPIs().money
   local c = tonumber(tostring(m:GetCash()))
   if not c then return b end
-  local function enough(n) m:SetCash(n) return tUndoPrev.CanCommitPreview(pt) == true end
+  local function enough(n) m:SetCash(n) return tUndoPrev[sAsk or "CanCommitPreview"](pt) == true end
   local lo, n = math.max(c, 0), 1000
   while n < 1e9 and not enough(lo + n) do n = n * 4 end
   if n >= 1e9 then m:SetCash(c) return b end
@@ -3495,6 +3495,7 @@ HD.blueprint = function(a, sOwn)
   for i = 1, 300 do
     wait(function() return not puppets:HasPartsRequiringUpdate() end)
     bApprox = api.undo.CanCommitPreviewApprox(pt)
+    bApprox = HD.pay(pt, bApprox, nil, "CanCommitPreviewApprox")   -- (asked before the ground is worked out: the cash stops it there already)
     if bApprox ~= nil then clh:SetCanCommitResultModifyVolumes(bApprox) end
     if bApprox then break end
     coroutine.yield()
@@ -3511,6 +3512,7 @@ HD.blueprint = function(a, sOwn)
     local sWhy = HD.reasons(pt)
     wt = api.undo.CancelPreview(pt)
     wait(function() return api.undo.IsOperationComplete(wt) end)
+    HD.paid()
     return "REFUSED|BLUEPRINT|approx=" .. tostring(bApprox) .. " can=" .. tostring(b) .. " " .. sWhy
   end
   wt = prevCommit(pt)
@@ -3623,6 +3625,7 @@ local function commitVol(clh, tCheckpoint, bShown)   -- (bShown: shown for twent
   for i = 1, 300 do
     wait(function() return not puppets:HasPartsRequiringUpdate() end)
     bApprox = api.undo.CanCommitPreviewApprox(pt)
+    bApprox = HD.pay(pt, bApprox, nil, "CanCommitPreviewApprox")   -- (asked before the ground is worked out: the cash stops it there already)
     if bApprox ~= nil then clh:SetCanCommitResultModifyVolumes(bApprox) end
     if bApprox and (not bShown or i >= 20) then break end
     coroutine.yield()
@@ -3638,6 +3641,7 @@ local function commitVol(clh, tCheckpoint, bShown)   -- (bShown: shown for twent
     local sWhy = "approx=" .. tostring(bApprox) .. " can=" .. tostring(b) .. " " .. HD.reasons(pt)
     wt = api.undo.CancelPreview(pt)
     wait(function() return api.undo.IsOperationComplete(wt) end)
+    HD.paid()
     return false, sWhy
   end
   M("commit")
@@ -6517,6 +6521,7 @@ HD.atTools(function()
         if not ok then res = "ERROR|" .. tostring(coA and coA[1]) .. "|" .. tostring(res) end
         if not ok or coroutine.status(co) == "dead" then
           co, HD.tKeys = nil, nil
+          pcall(HD.paid)   -- (stopped by an error half way: nothing lent stays)
           MPZ.Coop.bBusy = false
           if res == "HOLD" then   -- (answered once the change is made)
           elseif coBat then

@@ -29,5 +29,7 @@ g = game(44134, 51000, only=False); check('un autre motif que l\'argent : refuse
 g = game(44134, 51000, who=0); check('ce que ce joueur demande lui-meme : refuse, comme le jeu', g.eval('COMMIT()') is False and g.eval('CASH') == 44134 and g.eval('PEAK') == 0)
 g = game(90000, 51000); check('assez d\'argent : rien n\'est prete', g.eval('COMMIT()') is True and g.eval('CASH') == 39000 and g.eval('PEAK') == 0)
 g = game(100, 5000); g.execute('FN = function() return false end'); check('abandonne en route : rien n\'est prete ni pris', g.eval('COMMIT()') is False and g.eval('CASH') == 100)
+g = game(100, 5000); g.execute('tUndoPrev.CanCommitPreviewApprox = function() return CASH >= 2000 end r = HD.pay(2, false, nil, "CanCommitPreviewApprox") c1 = CASH r2 = HD.pay(2, false) c2 = CASH HD.paid()')
+check('un batiment : la question d\'avant le sol, puis le prix entier, et tout est rendu', g.eval('r') is True and g.eval('r2') is True and 2000 <= g.eval('c1') < 2010 and 5000 <= g.eval('c2') <= 5010 and abs(g.eval('CASH') - 100) < 0.01, (g.eval('c1'), g.eval('c2'), g.eval('CASH')))
 n = C.count('= prevCommit(pt)') + C.count('= fCommit(pt)'); k = C.count('HD.paid()\n'); print('   %d commits, %d prets' % (n, C.count('b = HD.pay(pt, b')))
 print('%d / %d reussis' % (sum(RES), len(RES))); sys.exit(0 if all(RES) else 1)
