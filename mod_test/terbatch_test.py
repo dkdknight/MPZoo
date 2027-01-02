@@ -38,7 +38,8 @@ return function(G)
   HD.fwd = function(s, n) out(s .. (HD.sKey and "\\31" .. HD.sKey or ""), n) end
   HD.US, HD.kind = { Heard = function() end, Refused = function() end }, function() end
   HD.tTakeable = {}
-""" + cut('HD.answer = function(a, res)', '\n-- player k refused it') + """
+  MPZ = MPZ or {} MPZ.bNoLend = true
+""" + cut('HD.paid = function()', 'local function commit(clh') + cut('HD.answer = function(a, res)', '\n-- player k refused it') + """
   local api = { undo = { IsOperationComplete = function(w) return nF >= w end, CanCommitPreview = function(pt) return not pt.bad end,
       CancelPreview = function() log("cancel") return nF end },
     task = { YieldFrame = function() coroutine.yield() return false end }, time = { GetTotalTimeUnscaled = function() return 0 end } }

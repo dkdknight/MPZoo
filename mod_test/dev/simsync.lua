@@ -16,7 +16,7 @@ end
 M.Clock = clock
 local function frame()
   local w = W.weather:GetHUDData()
-  return string.format("SIM|%.3f|%s|%.2f|%d|%.2f|%d", clock(), tostring(w), num(W.money:GetCash()), W.money:HasUnlimitedCash() and 1 or 0,
+  return string.format("SIM|%.3f|%s|%.2f|%d|%.2f|%d", clock(), tostring(w), num(W.money:GetCash()) - (MPZ.nCashLent or 0), W.money:HasUnlimitedCash() and 1 or 0,
     num(W.money:GetConservationCredits()), select(4, W.money:GetHUDData()) and 1 or 0)
 end
 M.Frame = frame
@@ -62,6 +62,7 @@ MPZ.Coop.H.SIM = function(a)
   local bU = a[5] == "1"
   if W.money:HasUnlimitedCash() ~= bU then W.money:SetUnlimitedCash(bU) end
   local c = tonumber(a[4])
+  if c and MPZ.nCashLent then c = c + MPZ.nCashLent end   -- (HD.pay in coop.lua: taken back within a frame or two)
   if c and math.abs(num(W.money:GetCash()) - c) > 0.5 then W.money:SetCash(c) M.nCashSet = M.nCashSet + 1 end
   -- (unlimited credits: sent since the first version, never applied)
   if a[7] and W.money.SetUnlimitedCCs and select(4, W.money:GetHUDData()) ~= (a[7] == "1") then W.money:SetUnlimitedCCs(a[7] == "1") end

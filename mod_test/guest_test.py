@@ -109,11 +109,12 @@ if 'out' in sys.argv:
 if 'mend' in sys.argv:
     # ---- parts that are not the same in the two zoos (what the host has: recorded by solo_test.py mend record)
     import math
-    names, body, items = open(os.path.join(LOGS, 'solo_parts.txt'), encoding='utf8', newline='').read().split('\n'); NM = names.split(';'); items = {x.split('\x1d')[1]: x for x in items.split('\x1e')}
+    names, body, items = open(os.path.join(LOGS, 'solo_parts.txt'), encoding='utf8', newline='').read().split('\n'); names = names.swapcase(); NM = names.split(';');   # (the same names with other capitals, as two games give them: issue 23)
+    items = {x.split('\x1d')[1]: x for x in items.split('\x1e')}
     HOST = {x.split(',')[0]: [int(x.split(',')[1])] + [float(v) for v in x.split(',')[2:]] for x in body.split(';')}
     def hsh(s):
         v = 0
-        for c in s.encode(): v = (v * 31 + c) % 1000000007
+        for c in s.lower().encode(): v = (v * 31 + c) % 1000000007
         return v
     def cell(p): return '%d,%d' % (math.floor(p[1] / 64), math.floor(p[3] / 64))
     def cells():
@@ -128,7 +129,7 @@ if 'mend' in sys.argv:
     def inject(s): lua(1, "local q = MPZ.Coop.tInject q[#q + 1] = { k = 0, s = %r } return 1" % s, 3); time.sleep(3)
     h.send('IDS|LIST|%s|%s' % (names, body)); r = h.wait('IDS|MAP|', 20); check('les numeros des objets sont mis d\'accord', r is not None, r)
     N = "(function() local n = 0 for id = 1, 30000 do if api.world.GetWorldAPIs().placement:GetPartResourceName(id) then n = n + 1 end end return n end)()"
-    AT = "(function() for id, p in pairs(MPZ.tMendTest or {}) do end local W = api.world.GetWorldAPIs() for id = 1, 30000 do if W.placement:GetPartResourceName(id) == '%s' then local ok, p = pcall(function() return W.transform:CalculateWorldPosition(W.scenery_puppets:PlacementIDToEntityID(id)) end) if ok and p and math.abs(p:GetX() - %.2f) < 0.3 and math.abs(p:GetZ() - %.2f) < 0.3 and math.abs(p:GetY() - %.2f) < 1 then return id end end end return 0 end)()"
+    AT = "(function() for id, p in pairs(MPZ.tMendTest or {}) do end local W = api.world.GetWorldAPIs() for id = 1, 30000 do if (W.placement:GetPartResourceName(id) or ''):lower() == ('%s'):lower() then local ok, p = pcall(function() return W.transform:CalculateWorldPosition(W.scenery_puppets:PlacementIDToEntityID(id)) end) if ok and p and math.abs(p:GetX() - %.2f) < 0.3 and math.abs(p:GetZ() - %.2f) < 0.3 and math.abs(p:GetY() - %.2f) < 1 then return id end end end return 0 end)()"
     def at(i, dx=0): p = HOST[i]; return int(val(1, AT % (NM[p[0] - 1], p[1] + dx, p[3], p[2])))
     k = len(h.got); h.send('MENDN|'); q = h.wait('MENDQ|', 20, k); n = answer(q) if q else None; time.sleep(3); check('l\'invite dit ce qu\'il a, rien a reparer', q is not None and not [x for x in h.got[k:] if x.startswith('MENDW')], [x[:200] for x in h.got[k:]]); print('   question de %d octets, %s cases a regarder' % (len(q or ''), n)); n0 = int(val(1, N)); time.sleep(6)
     alone = [i for i in items if i in HOST and sum(1 for p in HOST.values() if p[0] == HOST[i][0] and abs(p[1] - HOST[i][1]) < 1 and abs(p[3] - HOST[i][3]) < 1) == 1]; X = alone[0]; Y = alone[1]; nm = NM[HOST[X][0] - 1]

@@ -23,6 +23,7 @@ check('le cas vu en jeu : la piece 3161 est la 2 de l\'autre', r == {1: 1, 2: 7,
 r, lost, _ = run([(1, 'a', 1, 0, 1), (2, 'a', 1, 0, 1), (3, 'b', 1, 0, 1)], [(3, 'a', 1, 0, 1), (1, 'b', 1, 0, 1), (9, 'a', 1, 0, 1)]); check('pieces au meme endroit : chacune la sienne', r[3] == 1 and {r[1], r[2]} == {3, 9}, r)
 r, lost, _ = run([(1, 'a', 1, 0, 1), (2, 'toilet', 20, 2.25, -404)], [(1, 'a', 1, 0, 1), (2, 'a', 20, 2.25, -404)]); check('piece que l\'autre jeu n\'a pas gardee : aucun numero, pas un faux', r == {1: 1, 2: None} and lost == 1, r)
 r, lost, _ = run([(1, 'a', 0.0999, 0, 0.2999), (2, 'a', 0.9, 3, 1)], [(4, 'a', 0.1001, 0, 0.3001), (5, 'a', 0.9, 0, 1)]); check('arrondi a la limite d\'une case ; hauteur differente refusee', r == {1: 4, 2: None}, r)
+r, lost, _ = run([(1, 'PlantFox', 1, 0, 1), (2, 'PLSign', 5, 0, 5)], [(1, 'plantfox', 1, 0, 1), (8, 'plsign', 5, 0, 5)]); check('d\'autres majuscules dans l\'autre jeu : la meme piece (issue 23)', r == {1: 1, 2: 8} and lost == 0, (r, lost))
 random.seed(1); names = ['part%d' % i for i in range(300)]
 zoo = [(i + 1, random.choice(names), random.uniform(-600, 600), random.uniform(0, 30), random.uniform(-600, 600)) for i in range(20000)]
 ids = list(range(1, 20001)); random.shuffle(ids); other = [(ids[i],) + p[1:] for i, p in enumerate(zoo)]; random.shuffle(other)

@@ -109,6 +109,7 @@ check('plan : deux murs pareils, numerotes dans l\'autre sens, chacun avec le si
 check('... les groupes, sans place, par leur ordre', pair('1~G,2~w~4~0~0', '7~G,8~w~4~0~0') == '1:7 2:8 / 0')
 check('... une piece de moins la-bas : les autres sont associees quand meme', pair('1~w~0~0~0,2~w~4~0~0', '8~w~4~0~0') == '2:8 / 1', pair('1~w~0~0~0,2~w~4~0~0', '8~w~4~0~0'))
 check('... ailleurs dans l\'autre jeu : par leur ordre, comme avant', pair('1~w~0~0~0,2~w~4~0~0', '8~w~90~0~0,9~w~94~0~0') == '1:8 2:9 / 0')
+check('... le meme nom avec d\'autres majuscules : la meme piece (issue 23)', pair('1~Plant_Fox~0~0~0,2~PL_Sign~4~0~0', '8~pl_sign~4~0~0,9~plant_fox~0~0~0') == '1:9 2:8 / 0')
 
 # which way it faces: this game chose another front (a quarter turn) for the same file, the movement is the same
 T = lupa.LuaRuntime(unpack_returned_tuples=True); T.execute('HD = {} L = function(s) SAID = s end f9 = function(x) return string.format("%.9g", x) end ' + cut(C, '  HD.rigid = function(a, i, bScaled)', '\nend\n') + cut(C, '-- the transform that gives a blueprint the movement D', '-- BLUEPRINT|file'))

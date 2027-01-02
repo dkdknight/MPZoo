@@ -26,6 +26,8 @@ local nWrong = 1000000007   -- (a sum no square can have: the host tells what st
 -- this guest's zoo is about to be shared (its new animals, or something it built that cannot be told): nothing of it is touched
 local function sharing() return MPZ.Drift and MPZ.Drift.Sharing and MPZ.Drift.Sharing() or false end
 
+-- The game gives one and the same part with other capitals from one game to the next ("Plant_Foxglove_Small_01", "plant_foxglove_small_01"): every
+-- name is compared in small letters. Two plants, a poster and a sign were made again at every comparison, and the zoo was sent (issue 23).
 -- the parts that stand in this zoo, with their places: not what a tool only shows. Spread over frames. nil: the session ended meanwhile
 M.List = function()
   local r, last, id = {}, 0, 1
@@ -40,7 +42,7 @@ M.List = function()
           local e = PU:PlacementIDToEntityID(id)
           return e and TRF:CalculateWorldPosition(e)
         end)
-        if ok and p then r[id] = { id = id, s = s, x = p:GetX(), y = p:GetY(), z = p:GetZ() } end
+        if ok and p then r[id] = { id = id, s = s:lower(), x = p:GetX(), y = p:GetY(), z = p:GetZ() } end
       end
       id = id + 1
     end
@@ -77,7 +79,7 @@ local function listText(t)
 end
 local function listRead(sNames, sList)
   local tNames, r = {}, {}
-  for x in tostring(sNames or ""):gmatch("[^;]+") do tNames[#tNames + 1] = x end
+  for x in tostring(sNames or ""):gmatch("[^;]+") do tNames[#tNames + 1] = x:lower() end
   for sId, n, x, y, z in tostring(sList or ""):gmatch("(%d+),(%d+),(%-?[%d%.]+),(%-?[%d%.]+),(%-?[%d%.]+)") do
     local s, id = tNames[tonumber(n)], math.tointeger(tonumber(sId))
     x, y, z = tonumber(x), tonumber(y), tonumber(z)
@@ -134,8 +136,9 @@ end
 M.Again = function() if M.bAgain then M.Now() end end
 -- This player changed a part, or took one away (tPlace: where it stood), that has no number at the host's: said once the lists are compared
 M.Want = function(id, sName, tPlace)
+  sName = tostring(sName):lower()
   if tPlace == nil then M.tWant[id] = { s = sName, n = M.nSeq }
-  elseif #M.tWantGone < 300 then M.tWant[id] = nil M.tWantGone[#M.tWantGone + 1] = { s = tPlace.s, x = tPlace.x, y = tPlace.y, z = tPlace.z, n = M.nSeq } end
+  elseif #M.tWantGone < 300 then M.tWant[id] = nil M.tWantGone[#M.tWantGone + 1] = { s = tostring(tPlace.s):lower(), x = tPlace.x, y = tPlace.y, z = tPlace.z, n = M.nSeq } end
   M.Now()
 end
 -- whether it did not help: said so by the host, or three times in five minutes and the zoos still differ

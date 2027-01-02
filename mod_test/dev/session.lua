@@ -34,7 +34,7 @@ local function state()
   local nParts, nSum, P = 0, 0, W.placement
   for id = 1, 20000 do
     local s = P:GetPartResourceName(id)
-    if s then nParts = nParts + 1 for i = 1, #s do nSum = (nSum + s:byte(i) * i) % 1000000007 end end
+    if s then s = s:lower() nParts = nParts + 1 for i = 1, #s do nSum = (nSum + s:byte(i) * i) % 1000000007 end end
   end
   local nAn = 0
   for _, h in ipairs(W.habitat:GetHabitats()) do nAn = nAn + #(W.habitat:GetAnimalsInHabitat(h) or {}) end

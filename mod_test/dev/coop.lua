@@ -1193,12 +1193,12 @@ local function listText(t)
 end
 -- pairs the other game's list with this one's: { [their id] = my id }, and how many found nobody
 local function pairParts(sNames, sList, tMine)
-  local tNames = {} for x in sNames:gmatch("[^;]+") do tNames[#tNames + 1] = x end
+  local tNames = {} for x in sNames:gmatch("[^;]+") do tNames[#tNames + 1] = x:lower() end   -- (a name has other capitals from one game to the next)
   local tById, tCell, tUsed, r, tLeft, nLost = {}, {}, {}, {}, {}, 0
   local function cell(s, x, z, dx, dz) return s .. "|" .. (math.floor(x * 5 + 0.5) + (dx or 0)) .. "|" .. (math.floor(z * 5 + 0.5) + (dz or 0)) end
   for _, p in ipairs(tMine) do
     tById[p.id] = p
-    local c = cell(p.s, p.x, p.z)
+    local c = cell(p.s:lower(), p.x, p.z)
     local t = tCell[c] if not t then t = {} tCell[c] = t end
     t[#t + 1] = p
   end
@@ -1206,7 +1206,7 @@ local function pairParts(sNames, sList, tMine)
   for sId, n, sX, sY, sZ in sList:gmatch("(%d+),(%d+),([^,;]+),([^,;]+),([^,;]+)") do
     local id, x, y, z = tonumber(sId), tonumber(sX), tonumber(sY), tonumber(sZ)
     local s, p = tNames[tonumber(n)], tById[id]
-    if p and x and y and z and s == p.s and near(p, x, y, z) then r[id] = id tUsed[id] = true
+    if p and x and y and z and s == p.s:lower() and near(p, x, y, z) then r[id] = id tUsed[id] = true
     elseif s and x and y and z then tLeft[#tLeft + 1] = { id = id, s = s, x = x, y = y, z = z } end
   end
   for _, q in ipairs(tLeft) do
@@ -1298,10 +1298,11 @@ HD.placesOf = function(s)
   end
   return t
 end
--- pairs { my id, their id }, and how many of mine found nobody
+-- pairs { my id, their id }, and how many of mine found nobody. Their names in small letters: one or two parts of most buildings had other capitals in
+-- the other game, and no number for the rest of the session (issue 23)
 HD.pairPlaces = function(mine, theirs)
   local g, r, nSkip = {}, {}, 0
-  local function add(t, w) for id, p in pairs(t) do local x = g[p.s] if not x then x = { m = {}, t = {} } g[p.s] = x end x[w][#x[w] + 1] = { id = id, p = p } end end
+  local function add(t, w) for id, p in pairs(t) do local s = p.s:lower() local x = g[s] if not x then x = { m = {}, t = {} } g[s] = x end x[w][#x[w] + 1] = { id = id, p = p } end end
   add(mine, "m") add(theirs, "t")
   local function byId(a, b) return a.id < b.id end
   for _, x in pairs(g) do
@@ -2250,7 +2251,7 @@ HD.mendAll = function(id, sName, bGone)
   end
   local tAt
   if bGone then
-    for _, p in ipairs(tStartParts or {}) do if p.id == id and p.s == sName then tAt = p break end end
+    for _, p in ipairs(tStartParts or {}) do if p.id == id and p.s:lower() == tostring(sName):lower() then tAt = p break end end
     if not tAt then return end
   end
   HD.nMendable = (HD.nMendable or 0) + 1
@@ -3019,6 +3020,35 @@ local function postOps(clh)
     else L("what the game adds after a placement: no preview") end
   end
 end
+-- A change another player has made was paid for in that game. The cash is the same for everybody but known a second later, and a game that has less
+-- of it at that moment refused the change, or even to take a part away (that costs money too): ten plants stayed in one game only, could not be
+-- taken away either, and the whole zoo was sent (issue 23). Made all the same: what it costs is lent for the frame of the commit, no more, and the
+-- cash ends below zero if it must, as it can in this game. Only when money is all that is missing. Measured in the game: purseprobe_test.py
+HD.paid = function()   -- (the change is made, or given up: what was lent is taken back)
+  local n = MPZ.nCashLent
+  if not n then return end
+  MPZ.nCashLent = nil
+  local m = api.world.GetWorldAPIs().money
+  m:SetCash(tonumber(tostring(m:GetCash())) - n)
+end
+HD.pay = function(pt, b, bMine)   -- b: what the game said of this preview (what this player asks itself, an undo, is refused as the game does)
+  if b ~= false or bMine or MPZ.bNoLend or MPZ.Coop.From() == 0 or tUndoPrev.IsOnlyTooExpensiveReason(pt) ~= true then return b end
+  HD.paid()
+  local m = api.world.GetWorldAPIs().money
+  local c = tonumber(tostring(m:GetCash()))
+  if not c then return b end
+  local function enough(n) m:SetCash(n) return tUndoPrev.CanCommitPreview(pt) == true end
+  local lo, n = math.max(c, 0), 1000
+  while n < 1e9 and not enough(lo + n) do n = n * 4 end
+  if n >= 1e9 then m:SetCash(c) return b end
+  local hi = lo + n
+  while hi - lo > 1 + hi * 0.001 do local x = (lo + hi) / 2 if enough(x) then hi = x else lo = x end end
+  if not enough(hi) then m:SetCash(c) return b end
+  MPZ.nCashLent = hi - c
+  tStats.nLent = (tStats.nLent or 0) + 1
+  if tStats.nLent <= 50 then L(string.format("the cash here (%.0f) does not cover a change another player made (about %.0f): made all the same", c, hi)) end
+  return true
+end
 local function commit(clh, vPos, fnShown, bSame)   -- (bSame: no step for undo, the next change ends it) (fnShown: what is still to be done once the preview is shown; false = give up)
   if vPos then clh:SetCashPos(vPos) end
   acquire()
@@ -3030,6 +3060,7 @@ local function commit(clh, vPos, fnShown, bSame)   -- (bSame: no step for undo, 
   if fnShown then local okS, r = pcall(fnShown) if not okS then L("while the preview is shown: " .. tostring(r)) end bGo = okS and r end
   local b, nWait = api.undo.CanCommitPreview(pt), 0
   while b == nil and nWait < 300 do coroutine.yield() nWait = nWait + 1 b = api.undo.CanCommitPreview(pt) end
+  if bGo then b = HD.pay(pt, b) end
   if not b or not bGo then
     if bGo then
       local okR, r = pcall(function() local t = {} for k, v in pairs(tUndoPrev.GetCommitFailReasons(pt) or {}) do if v then t[#t + 1] = tostring(k) end end table.sort(t) return table.concat(t, ",") end)
@@ -3041,6 +3072,7 @@ local function commit(clh, vPos, fnShown, bSame)   -- (bSame: no step for undo, 
   end
   wt = prevCommit(pt)
   wait(function() return api.undo.IsOperationComplete(wt) end)
+  HD.paid()
   postOps(clh)
   if not bSame then api.undo.Checkpoint({}) end
   return true
@@ -3474,6 +3506,7 @@ HD.blueprint = function(a, sOwn)
   clh:EndVolumeModificationsBlock()
   local b, n = api.undo.CanCommitPreview(pt), 0
   while b == nil and n < 300 do coroutine.yield() n = n + 1 b = api.undo.CanCommitPreview(pt) end
+  b = HD.pay(pt, b)
   if not b then
     local sWhy = HD.reasons(pt)
     wt = api.undo.CancelPreview(pt)
@@ -3482,6 +3515,7 @@ HD.blueprint = function(a, sOwn)
   end
   wt = prevCommit(pt)
   wait(function() return api.undo.IsOperationComplete(wt) end)
+  HD.paid()
   postOps(clh)
   api.undo.Checkpoint({ sMode = "editors.blueprint.blueprintplacementmode" })
   local r = {} for id, sName in pairs(snapshot()) do if not tBefore[id] then r[id] = sName end end
@@ -3599,6 +3633,7 @@ local function commitVol(clh, tCheckpoint, bShown)   -- (bShown: shown for twent
   clh:EndVolumeModificationsBlock()
   local b, n = api.undo.CanCommitPreview(pt), 0
   while b == nil and n < 300 do coroutine.yield() n = n + 1 b = api.undo.CanCommitPreview(pt) end
+  b = HD.pay(pt, b)
   if not b then
     local sWhy = "approx=" .. tostring(bApprox) .. " can=" .. tostring(b) .. " " .. HD.reasons(pt)
     wt = api.undo.CancelPreview(pt)
@@ -3608,6 +3643,7 @@ local function commitVol(clh, tCheckpoint, bShown)   -- (bShown: shown for twent
   M("commit")
   wt = prevCommit(pt)
   wait(function() return api.undo.IsOperationComplete(wt) end)
+  HD.paid()
   M("made")
   if tCheckpoint ~= false then api.undo.Checkpoint(tCheckpoint or {}) end   -- (false: the next message is part of the same step)
   return true
@@ -4172,6 +4208,7 @@ HD.terCommit = function(h, nEdits)
   wait(function() return api.undo.IsOperationComplete(wt) end)
   local b, n = api.undo.CanCommitPreview(pt), 0
   while b == nil and n < 300 do coroutine.yield() n = n + 1 b = api.undo.CanCommitPreview(pt) end
+  b = HD.pay(pt, b)
   if not b then
     wt = api.undo.CancelPreview(pt)
     wait(function() return api.undo.IsOperationComplete(wt) end)
@@ -4179,6 +4216,7 @@ HD.terCommit = function(h, nEdits)
   end
   wt = prevCommit(pt)
   wait(function() return api.undo.IsOperationComplete(wt) end)
+  HD.paid()
   nTerOpen = nTerOpen + 1   -- (the step for undo is marked when the sender marks its own: CKPT)
   tStats.nTer = (tStats.nTer or 0) + nEdits
   tStats.nTerChanges = (tStats.nTerChanges or 0) + 1
@@ -4318,6 +4356,7 @@ local function stampDo(a, st)
   clh:EndVolumeModificationsBlock()
   local b, n = tUndoPrev.CanCommitPreview(pt), 0
   while b == nil and n < 300 do coroutine.yield() n = n + 1 b = tUndoPrev.CanCommitPreview(pt) end
+  b = HD.pay(pt, b)
   if not b then
     st.pt = nil
     wt = HD.cancel(pt)
@@ -4327,6 +4366,7 @@ local function stampDo(a, st)
   st.pt = nil
   wt = prevCommit(pt)
   wait(function() return api.undo.IsOperationComplete(wt) end)
+  HD.paid()
   postOps(clh)
   prevCheckpoint(HD.undoData({ sMode = a[2] == "shape" and "TerrainShapeStampMode" or "TerrainHeightStampMode" }))
   return over("OK|STAMP")
@@ -4413,6 +4453,7 @@ HD.lakeOpDo = function(a, st, bSplit, fnOp, fnFirst, fnLast, sName, p, np, f, nf
   local b = api.undo.CanCommitPreview(pt)
   n = 0
   while b == nil and n < 300 do coroutine.yield() n = n + 1 b = api.undo.CanCommitPreview(pt) end
+  b = HD.pay(pt, b)
   if not b then
     st.pt = nil
     wt = api.undo.CancelPreview(pt)
@@ -4422,6 +4463,7 @@ HD.lakeOpDo = function(a, st, bSplit, fnOp, fnFirst, fnLast, sName, p, np, f, nf
   st.pt = nil
   wt = prevCommit(pt)
   wait(function() return api.undo.IsOperationComplete(wt) end)
+  HD.paid()
   api.undo.Checkpoint({ sMode = "TerrainEditMode" })
   return "OK|LAKEOP"
 end
@@ -4491,15 +4533,18 @@ H.LAKE = function(a)
       local b = tUndoPrev.CanCommitPreview(pt)
       n = 0
       while b == nil and n < 300 do coroutine.yield() n = n + 1 b = tUndoPrev.CanCommitPreview(pt) end
+      b = HD.pay(pt, b)
       if not b or not (tGtPrev.IsPreviewLakeAdditionCommitableInPractice or gt.IsPreviewLakeAdditionCommitableInPractice)(gt) then
         ptL = nil
         wt = HD.cancel(pt)
         wait(function() return api.undo.IsOperationComplete(wt) end)
+        HD.paid()
         return "REFUSED|LAKE|" .. tostring(b)
       end
       ptL = nil
       wt = prevCommit(pt)
       wait(function() return api.undo.IsOperationComplete(wt) end)
+      HD.paid()
       return "OK|LAKE"
     end)
     if not okL and ptL then pcall(function() local wt = HD.cancel(ptL) wait(function() return api.undo.IsOperationComplete(wt) end) end) end
@@ -4530,6 +4575,7 @@ H.LAKE = function(a)
     local b = tUndoPrev.CanCommitPreview(pt)
     n = 0
     while b == nil and n < 300 do coroutine.yield() n = n + 1 b = tUndoPrev.CanCommitPreview(pt) end
+    b = HD.pay(pt, b)
     if not b then
       wt = HD.cancel(pt)
       wait(function() return api.undo.IsOperationComplete(wt) end)
@@ -4537,6 +4583,7 @@ H.LAKE = function(a)
     end
     wt = prevCommit(pt)
     wait(function() return api.undo.IsOperationComplete(wt) end)
+    HD.paid()
   end
   prevCheckpoint(HD.undoData({}))
   return "OK|LAKE"
@@ -5384,6 +5431,7 @@ local function applyBarrier(a, bLocal)
   h:SetPerformTerrainModificationsModifyVolumes(true)
   local b, n = api.undo.CanCommitPreview(pt), 0
   while b == nil and n < 300 do coroutine.yield() n = n + 1 b = api.undo.CanCommitPreview(pt) end
+  b = HD.pay(pt, b, bLocal)
   if not b then
     local okR, tR = pcall(api.undo.GetCommitFailReasons, pt)
     local sR = okR and MPZ.dump(tR):sub(1, 600) or tostring(tR)
@@ -5393,6 +5441,7 @@ local function applyBarrier(a, bLocal)
   end
   wt = fCommit(pt)
   wait(function() return api.undo.IsOperationComplete(wt) end)
+  HD.paid()
   api.undo.Checkpoint({})
   coroutine.yield()
   for _, l in ipairs({ tNew, tNewPanels }) do for _, p in ipairs(l) do

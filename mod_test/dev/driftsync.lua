@@ -30,7 +30,7 @@ local function partsNoOrder(Y)
   while id <= M.nMaxPart and id <= last + 8000 do
     for _ = 1, MPZ.nDriftStep or 4000 do
       local x = P:GetPartResourceName(id)
-      if x then n = n + 1 last = id sum = (sum + hash(x)) % 1000000007 end
+      if x then n = n + 1 last = id sum = (sum + hash(x:lower())) % 1000000007 end   -- (see M.List in mend.lua)
       id = id + 1
     end
     if Y() then return nil end

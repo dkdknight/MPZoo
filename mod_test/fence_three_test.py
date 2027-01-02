@@ -87,7 +87,8 @@ undo.ClearHistory = function() CLEARED = CLEARED + 1 end
 PEERS = {}
 local function peers() return PEERS end
 local out HD.tell = function(k, s) SENT[#SENT + 1] = { k, s } end
-''' + cut('local function enc(v)', 'local function encList') + cut('local function v3(v)', '\n') + '\nlocal function pkgFor() end\n' + cut('local function decList(s)', '\n') + '\nHD.decList = decList\n' + cut('HD.fenceData = ', '\n-- ') + '\n' + cut('local function pv(s)', '\nend\n') + '\nend\n' + 'local hb = api.world.GetWorldAPIs().habitatboundary\n' + "MPZ.Coop.tBoundaryMap = {}\n" + 'local function prevCheckpoint() end\n' + 'HD.tTakeable = {}\n' + cut('HD.answer = function(a, res)', '\n-- player k refused it') + '\n' + cut('HD.placeTwice = ', 'H.PLACE = ') + cut('MPZ.Coop.tFences = {}   -- entity ids', '-- test helper: plays a barrier message') + r'''
+MPZ.bNoLend = true
+''' + cut('HD.paid = function()', 'local function commit(clh') + cut('local function enc(v)', 'local function encList') + cut('local function v3(v)', '\n') + '\nlocal function pkgFor() end\n' + cut('local function decList(s)', '\n') + '\nHD.decList = decList\n' + cut('HD.fenceData = ', '\n-- ') + '\n' + cut('local function pv(s)', '\nend\n') + '\nend\n' + 'local hb = api.world.GetWorldAPIs().habitatboundary\n' + "MPZ.Coop.tBoundaryMap = {}\n" + 'local function prevCheckpoint() end\n' + 'HD.tTakeable = {}\n' + cut('HD.answer = function(a, res)', '\n-- player k refused it') + '\n' + cut('HD.placeTwice = ', 'H.PLACE = ') + cut('MPZ.Coop.tFences = {}   -- entity ids', '-- test helper: plays a barrier message') + r'''
 HD.freeHabitat = function(n) return n end
 HD.fenceKind = function() end
 local fnAfterCommit, sUncovered

@@ -33,7 +33,7 @@ H.PARTS = function(a)
   return "OK|PARTS|" .. table.concat(r, ",")
 end
 H.DELETE = function(a)
-  for sId, sName in a[2]:gmatch("(%d+)~([^,]*)") do local id = tonumber(sId) if part(id).s ~= sName then return "REFUSED|DELETE" end end
+  for sId, sName in a[2]:gmatch("(%d+)~([^,]*)") do local id = tonumber(sId) if part(id).s:lower() ~= sName:lower() then return "REFUSED|DELETE" end end
   for sId in a[2]:gmatch("(%d+)~") do P[tonumber(sId)] = nil end
   return "OK|DELETE"
 end
@@ -59,7 +59,7 @@ function RECV(s, k)
 end
 function INJ() local x = table.remove(MPZ.Coop.tInject, 1) return x and x.s end
 function TAKE() local t = OUT OUT = {} return table.concat(t, "\0") end
-function ZOO() local r = {} for id, p in pairs(P) do r[#r + 1] = string.format("%s %.2f %.2f %.2f %s %s", p.s, p.x, p.y, p.z, tostring(p.col), tostring(p.grp)) end table.sort(r) return table.concat(r, "\n") end
+function ZOO() local r = {} for id, p in pairs(P) do r[#r + 1] = string.format("%s %.2f %.2f %.2f %s %s", p.s:lower(), p.x, p.y, p.z, tostring(p.col), tostring(p.grp)) end table.sort(r) return table.concat(r, "\n") end
 function NUM() local r = {} for id in pairs(P) do r[#r + 1] = id .. ":" .. tostring(IDS[id] or 0) end return table.concat(r, " ") end
 '''
 SRC = open(os.path.join(HERE, 'dev', 'mend.lua'), encoding='utf8').read()
@@ -122,6 +122,11 @@ s = Pair(); boards(s); z = zoo(s, 60); a = s.h.globals().ADD('board', 5, 2, 5); 
 check('... avec une image du joueur : dit impossible, comme avant', s.g.eval('MPZ.Mend.Failed()') and any('MENDX|a picture' in x for x in s.log), s.log[-3:])
 s = Pair(); boards(s); z = zoo(s, 60); b = s.g.globals().ADD('board', 5, 2, 5); s.g.execute('P[%d].sp = "Lion" NOW = NOW + 30 MPZ.Mend.Want(%d, "board")' % (b, b)); s.pump()
 check('... un panneau de l\'invite que l\'hote n\'a pas : fait, et ce qu\'il enseigne est dit', s.same() and len(list(s.g.eval('TAUGHT').values())) == 2, (list(s.g.eval('TAUGHT').values()), s.log[-4:]))
+# the same part under other capitals in the two games (issue 23)
+s = Pair(); z = zoo(s, 60); a, b = s.both('Plant_Foxglove_Small_01', 9, 2, 9); s.g.execute('P[%d].s = "plant_foxglove_small_01"' % b); s.mend()
+check('un nom avec d\'autres majuscules : le meme objet, rien n\'est refait', s.same() and s.g.eval('P[%d] ~= nil' % b) and not [x for x in s.log if 'MENDW' in x or 'squares' in x or 'MENDL|7' in x or 'PARTS' in x] and s.g.eval('MPZ.Mend.nGone') == 0, s.log[-4:])
+s.g.execute('P[%d] = nil' % z[4][1]); s.h.execute('P[%d].x = 11' % a); s.mend(); check('... avec une vraie difference a cote : elle seule est corrigee', s.same() and s.g.eval('MPZ.Mend.nGone') == 0 and s.g.eval('P[%d].x' % b) == 11, s.log[-4:])
+s.g.execute('IDS[%d] = false NOW = NOW + 30 P[%d].x = 12 MPZ.Mend.Want(%d, "PLANT_Foxglove_Small_01")' % (b, b, b)); s.h.execute('IDS[%d] = nil' % a); s.pump(); check('... et ce que l\'invite en fait est dit a l\'hote', s.same() and s.numbers() and s.h.eval('P[%d].x' % a) == 12, s.log[-4:])
 # what cannot be described
 s = Pair(); z = zoo(s, 60); s.h.globals().ADD('FAC_Shop', 0, 0, 0); s.mend(); check('une boutique qui manque : dit impossible, le zoo sera demande', s.g.eval('MPZ.Mend.Failed()') and not s.same(), s.log[-3:]); s.g.execute('MPZ.Mend.Same()'); check('... oublie des que les zoos sont pareils', not s.g.eval('MPZ.Mend.Failed()'))
 s = Pair(); z = zoo(s, 60); s.g.execute('REFUSE = true P[%d] = nil' % z[0][1])

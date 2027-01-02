@@ -7,6 +7,11 @@
   the return to the zoo is over, three seconds later at most in an ordinary zoo.
 - **One animal counted twice no longer makes a guest load the zoo.** When a guest's game had two animals under one name, or one without a name yet, its count was not the host's
   while the two lists of animals were the same: nothing was put right, and the whole zoo was asked for. Each name is counted once now, and a copy made twice is taken away.
+- **A zoo is no longer sent again because of capital letters.** The game can give one object two spellings, "Plant_Foxglove_Small_01" in one game and "plant_foxglove_small_01" in
+  the other. The mod took them for two objects: one or two parts of many ready-made buildings had no number in the other game, were made again at each comparison, and after the third time
+  the whole zoo was loaded. Names are now compared without their capitals (issue 23).
+- **An empty cash box no longer makes the zoos differ.** When the cash of one game did not cover what another player had just built, that game refused it, could not take it away elsewhere
+  either (that costs money too), and the whole zoo was loaded. What a player has built is now made in every game; the shared cash goes below zero by that amount if it must.
 - **Report a problem opens in the game.** The button of the MPZoo panel now shows its window over the zoo: write what happened, agree, send, and the game says when the report has
   left. The launcher sends it in the background and no longer has to be looked for behind the game. If it is closed, the report waits and leaves as soon as MPZoo.exe is opened.
 - **Everything sent in a report is anonymised.** The players' names and the zoo's name used to stay in the logs: "Player 1", "Player 2" stand in their place now, in the logs and in

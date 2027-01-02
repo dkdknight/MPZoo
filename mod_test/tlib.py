@@ -30,7 +30,7 @@ def test_save(pc=1, name='test animaux', old=False):
 def check(name, ok, detail=''):
     RES.append((name, bool(ok), detail)); print('%-4s %-56s %s' % ('PASS' if ok else 'FAIL', name, detail), flush=True); return bool(ok)
 def alive(pc): return val(pc, "'up'", 3) == 'up'
-PARTS = "(function() local P,n,s=api.world.GetWorldAPIs().placement,0,0 for id=1,30000 do local x=P:GetPartResourceName(id) if x then n=n+1 for i=1,#x do s=(s+x:byte(i)*i)%1000000007 end end end return n..'/'..s end)()"
+PARTS = "(function() local P,n,s=api.world.GetWorldAPIs().placement,0,0 for id=1,30000 do local x=P:GetPartResourceName(id) if x then x=x:lower() n=n+1 for i=1,#x do s=(s+x:byte(i)*i)%1000000007 end end end return n..'/'..s end)()"
 STATS = "(function() local s=MPZ.Coop.tStats return s.nOk..'/'..s.nRefused..'/'..s.nError end)()"
 def same_parts(name):
     a, b = both(PARTS); return check(name, a == b and '/' in a, 'PC1 %s  PC2 %s' % (a, b))
