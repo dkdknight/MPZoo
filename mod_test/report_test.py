@@ -202,7 +202,7 @@ H.L.execute('MPZ.Report.Close()'); run([H], lambda: False, 1)
 check('formulaire ferme : abandonne, rien n\'est envoye', not H.report('players.txt') and H.L.eval('MPZ.Report.tHeld') is None and game_report() == 'none')
 H.L.execute('MPZ.Report.Send("trop tard")'); check('ferme : un envoi ne fait plus rien', not H.report('players.txt'))
 open(os.path.join(H.data, 'out.log'), 'a', encoding='utf8').write('\n'.join(['[1] LOBBY names: Hote|Zoé|Al|Player|host', '[1] LOBBY MPAncien joined the game', '[1] LOBBY Al left the game.', '[1] LOBBY Player loading the zoo, the game goes on.', '[1] COOP Al Player host zoe',
-    '[1] SESSION start role=host version=0.5.16 park=Le zoo de Gertrude', '[1] COOP recv SET|park|SetParkName|-|sChez Gertrude', '[1] COOP recv PLACE|1|x|T;s13:SetTextOnSign;s8:Gertrude', '[1] LINK recv CHAT|Zoé|bonjour', '[1] COOP fin normale']) + '\n')
+    '[1] SESSION start role=host version=0.5.16 park=Le zoo de Gertrude', '[1] COOP recv SET|park|SetParkName|-|sChez Gertrude', '[1] COOP recv PLACE|1|x|T;s13:SetTextOnSign;s8:Gertrude', '[1] LINK recv CHAT|Zoé|bonjour', '[1] COOP ouvre Le zoo de Gertrude ici', '[1] COOP fin normale']) + '\n')
 got.clear(); WHAT = 'Zoé a posé un "enclos" \\n | et tout\nrecharge MPAncien'
 H.L.execute('MPZ.Report.Open()'); H.L.globals().WHAT = WHAT; H.L.execute('MPZ.Report.Send(WHAT)')
 check('envoi clique avant la fin : attend les journaux', last().get('step') == 'sending')
@@ -214,7 +214,7 @@ check('envoye une seule fois', game_report() == 'none' and not H.report('players
 z = zipfile.ZipFile(__import__('io').BytesIO(got['zip'])); f2 = {i: z.read(i).decode('utf8') for i in z.namelist()}; me = f2['me/out.log']; allz = '\n'.join(f2.values()) + json.dumps(got['head'], ensure_ascii=False)
 check('anonyme : ni noms des joueurs, ni nom du zoo, ni textes', not [x for x in ['Zoé', 'zoe ', 'MPAncien', 'Gertrude', 'Hote'] if x in allz.replace('COOP Al Player host zoe', '')], [x for x in ['Zoé', 'MPAncien', 'Gertrude', 'Hote'] if x in allz])
 check('anonyme : chaque joueur garde le meme numero', 'LOBBY names: Player 1|Player 2|Player 3|Player 4|Player 5' in me and 'LOBBY Player 3 left the game.' in me and 'LOBBY Player 4 loading' in me and 'CHAT|Player 2|' in me and 'LOBBY Player 6 joined' in me, me[-700:])
-check('anonyme : le reste du journal est intact', 'COOP Al Player host zoe' in me and 'role=host version=0.5.16 park=<zoo>' in me and 'COOP fin normale' in me, me[-700:])
+check('anonyme : le reste du journal est intact', 'COOP Al Player host zoe' in me and 'role=host version=0.5.16 park=<zoo>' in me and 'COOP fin normale' in me and 'ouvre <zoo> ici' in me, me[-700:])
 check('le texte du joueur arrive entier, sans les noms', 'Player 2 a posé un "enclos" \\n | et tout\nrecharge Player 6' in got['head']['body'].replace('\r', ''), got['head']['body'])
 # refused by the service: said in the game
 H.L.execute('MPZ.Report.Open() MPZ.Report.Send("encore")'); run([H], lambda: H.report('players.txt'), 5); r = game_report()

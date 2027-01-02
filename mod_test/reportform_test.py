@@ -26,6 +26,9 @@ def js(expr):
         r = val(1, 'MPZ.sSeen')
         if r not in ('nil', ''): return json.loads(r)
         time.sleep(0.3)
+def click(e):   # (the game's page has no click() of its own)
+    r = js("(function(e){e.dispatchEvent(new MouseEvent('click',{bubbles:true}));return 'clicked'})(%s)" % e)
+    if r != 'clicked': print('   click', r, flush=True)
 BOX = "(function(e){var r=e.getBoundingClientRect();return [Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)]})"
 class Fake2(Fake):
     def on(self, f):
@@ -42,13 +45,13 @@ class Srv(http.server.BaseHTTPRequestHandler):
         self.put({'ok': True, 'issue': 'https://github.com/dkdknight/MPZoo/issues/99', 'file': ''})
     def log_message(self, *a): pass
 srv = http.server.HTTPServer(('127.0.0.1', 0), Srv); threading.Thread(target=srv.serve_forever, daemon=True).start()
-g = Fake2('Robot')
+g = Fake2('Robot'); lua(1, 'MPZ.N.report(1) return 1', 3)   # (an earlier test's report)
 lua(1, "MPZ.N.js_push([[MPZ.open()]]) return 1", 2); page(1, ('host', test_save(), '')); time.sleep(2); g.connect(); g.pump(2)
 page(1, ('start',)); dt, r = wait(1, "MPZ.Link.State()", 'state=idle session=true', 240, g); check('la partie demarre', dt is not None, r)
 if dt is None: sys.exit('no session')
 g.pump(3); BTN = "[].slice.call(document.querySelectorAll('.mpz-btn')).filter(function(x){return /%s/.test(x.textContent)})[0]"
 me = val(1, 'MPZ.Lobby.Name()'); zoo = val(1, "api.world.GetWorldAPIs().park:GetParkName()")
-js("document.getElementById('mpz_tog').click()"); js((BTN % "Signaler un|Report a") + ".click()")
+click("document.getElementById('mpz_tog')"); click(BTN % "Signaler un|Report a")
 t = time.time(); text = ''
 while time.time() - t < 30 and not re.match('Dans le rapport|In the report', text): g.pump(1); text = val(1, "MPZ.Report.tForm and MPZ.Report.tForm.text")
 check('les journaux sont la, le robot compris', 'Robot' in text, text)
@@ -60,9 +63,9 @@ check('le champ a sa place', area[2] > win[2] * 0.8 and area[3] > hh * 0.15, are
 boxes = sorted([area] + rows, key=lambda b: b[1]); check('rien ne se chevauche, tout tient dans la fenetre', len(rows) == 5 and all(a[3] > 0 and a[1] + a[3] <= b[1] + 2 for a, b in zip(boxes, boxes[1:])) and boxes[-1][1] + boxes[-1][3] <= win[1] + win[3], boxes)
 check('on peut ecrire tout de suite', active == 'TEXTAREA', active)
 SEND = BTN % "Envoyer le rapport|Send the report"
-js("(document.querySelector('#mpz_rep textarea').value='Robot a pose un enclos\\n%s et Zelda ont vu le zoo se recharger')" % 'moi'); js(SEND + ".click()"); g.pump(2)
+js("(document.querySelector('#mpz_rep textarea').value='Robot a pose un enclos\\n%s et Zelda ont vu le zoo se recharger')" % 'moi'); click(SEND); g.pump(2)
 check('sans l\'accord, rien ne part', not fetch('report/players.txt'))
-js("document.querySelector('#mpz_rep .mpz-tick').click()"); js(SEND + ".click()"); g.pump(3)
+click("document.querySelector('#mpz_rep .mpz-tick')"); click(SEND); g.pump(3)
 r = fetch('report/players.txt'); check('envoi : le rapport est remis au launcher', 'what|Robot a pose un enclos\\nmoi' in r and 'send|' in r, r)
 for l in r.splitlines():
     if l.startswith('player_'): fetch('report/' + l.split('|')[0])
@@ -77,7 +80,7 @@ bad = [x for x in ('Robot', 'Zelda', me, zoo) if x and len(x) > 2 and re.search(
 check('aucune adresse', not re.search(r'(?<![\d.])(192\.168|10\.\d+)\.\d+\.\d+', allz) and not re.search(r'7656119\d{10}', allz))
 js("MPZ.close()"); time.sleep(1); v = js("[document.getElementById('mpz_rep').style.display,document.getElementById('mpz_panel').style.display]"); check('Echap ferme le formulaire seul', v == ['none', ''], v)
 # closed without sending: nothing is kept
-js((BTN % "Signaler un|Report a") + ".click()"); g.pump(6); js("MPZ.close()"); g.pump(4)
+click(BTN % "Signaler un|Report a"); g.pump(6); js("MPZ.close()"); g.pump(4)
 check('ferme sans envoyer : rien de garde', not fetch('report/players.txt') and not fetch('report/player_1.log') and val(1, 'MPZ.Report.bForm') == 'false')
 g.pump(3); r = val(1, 'MPZ.Link.State()'); check('la partie continue', 'state=idle session=true' in r, r)
 g.close(); srv.shutdown(); shutil.rmtree(TMP, ignore_errors=True)

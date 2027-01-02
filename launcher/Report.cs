@@ -155,11 +155,12 @@ namespace MPZoo
         static readonly HashSet<string> Words = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "host", "guest", "link", "coop", "lobby", "zoo", "player", "players", "animal", "animals", "true", "false", "nil", "peer", "recv", "send", "session", "state", "steam", "game", "report", "joueur", "invité", "hôte", "mpzoo", "set", "staff", "start" };
         // what the players typed: the zoo's name, the texts of signs, the names they give
         static readonly Regex Typed = new Regex(@"((?:SetTextOnSign|SetAnimalMemorialDedication|SetAnimalMemorialName|SetParkName|animals\W{1,3}SetName)\b)[^\r\n]+");
-        static readonly Regex Park = new Regex(@"(SESSION start [^\r\n]*? park=)[^\r\n]*");
+        static readonly Regex Park = new Regex(@"(SESSION start [^\r\n]*? park=)([^\r\n]*)"), Save = new Regex(@"LOBBY\|STATE\|[^|\r\n]*\|([^|\r\n]+)\|");
 
         /// <summary>Every player named in these logs, with the name the report gives: Player 1 is the one who reports.</summary>
         public static List<KeyValuePair<string, string>> Names(Gathered g, IEnumerable<string> logs)
         {
+            logs = logs.ToList();   // (read once)
             var l = new List<string>();
             Action<string> add = n => { n = (n ?? "").Trim(); if (n != "" && n != "MPZoo" && !Regex.IsMatch(n, @"^Player \d+$") && !l.Contains(n)) l.Add(n); };
             add(g.Me);
@@ -171,8 +172,12 @@ namespace MPZoo
                 foreach (Match m in Told.Matches(text)) add(m.Groups[1].Value);
                 foreach (Match m in Said.Matches(text)) add(m.Groups[1].Value);
             }
+            var zoos = new List<string>();
+            foreach (var text in logs)
+                foreach (var n in Park.Matches(text).Cast<Match>().Select(m => m.Groups[2].Value.Trim()).Concat(Save.Matches(text).Cast<Match>().Select(m => m.Groups[1].Value.Trim())))
+                    if (n.Length >= 3 && n != "<zoo>" && !l.Contains(n, StringComparer.OrdinalIgnoreCase) && !zoos.Contains(n)) zoos.Add(n);
             // the longest first: "Bob" is also in "Bob le grand"
-            return l.Select((n, i) => new KeyValuePair<string, string>(n, "Player " + (i + 1))).Where(p => p.Key != "").OrderByDescending(p => p.Key.Length).ToList();
+            return l.Select((n, i) => new KeyValuePair<string, string>(n, "Player " + (i + 1))).Concat(zoos.Select(n => new KeyValuePair<string, string>(n, "<zoo>"))).Where(p => p.Key != "").OrderByDescending(p => p.Key.Length).ToList();
         }
         static string NoNames(string s, List<KeyValuePair<string, string>> names, bool log)
         {

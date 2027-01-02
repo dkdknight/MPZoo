@@ -95,7 +95,7 @@ var css = [
 '#mpz_rep{position:absolute;left:0;top:0;width:100vw;height:100vh;z-index:90500;display:flex;align-items:center;justify-content:center;background-color:rgba(18,32,22,0.62);}',
 '#mpz_rep .mpz-win{width:100vh;height:auto;}',
 '#mpz_rep .mpz-body{flex:0 0 auto;}',
-'.mpz-area{font-family:inherit;height:20vh;padding:1vh 1.2vh;margin:1.2vh 0 1.4vh 0;resize:none;line-height:2.6vh;}',
+'.mpz-area{font-family:inherit;display:block;width:100%;box-sizing:border-box;height:20vh;padding:1vh 1.2vh;margin:1.2vh 0 1.4vh 0;resize:none;line-height:2.6vh;}',
 '.mpz-ok2{background-color:#cfe3b9;color:#3d5a2a;}',
 '.mpz-warn2{background-color:#f3d9b0;color:#7a4d12;}',
 '.mpz-safe{background-color:#dfeccf;color:#3d5a2a;border-radius:1vh;padding:1vh 1.6vh;margin-bottom:1.4vh;font-size:1.7vh;}',
