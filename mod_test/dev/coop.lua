@@ -3032,7 +3032,11 @@ HD.paid = function()   -- (the change is made, or given up: what was lent is tak
   m:SetCash(tonumber(tostring(m:GetCash())) - n)
 end
 HD.pay = function(pt, b, bMine, sAsk)   -- (sAsk: the question b answers, CanCommitPreview when it is not said) b: what the game said of this preview (what this player asks itself, an undo, is refused as the game does)
-  if b ~= false or bMine or MPZ.bNoLend or MPZ.Coop.From() == 0 or tUndoPrev.IsOnlyTooExpensiveReason(pt) ~= true then return b end
+  if b ~= false or bMine or MPZ.bNoLend or MPZ.Coop.From() == 0 then return b end
+  -- (a path the cash does not cover has "bUnknown" beside "bTooExpensive": whether money is all that is missing, the game says when there is enough)
+  local okR, tR = pcall(tUndoPrev.GetCommitFailReasons, pt)
+  if not okR or type(tR) ~= "table" or not tR.bTooExpensive then return b end
+  for k, v in pairs(tR) do if v and k ~= "bTooExpensive" and k ~= "bUnknown" then return b end end
   HD.paid()
   local m = api.world.GetWorldAPIs().money
   local c = tonumber(tostring(m:GetCash()))
@@ -3040,7 +3044,16 @@ HD.pay = function(pt, b, bMine, sAsk)   -- (sAsk: the question b answers, CanCom
   local function enough(n) m:SetCash(n) return tUndoPrev[sAsk or "CanCommitPreview"](pt) == true end
   local lo, n = math.max(c, 0), 1000
   while n < 1e9 and not enough(lo + n) do n = n * 4 end
-  if n >= 1e9 then m:SetCash(c) return b end
+  if n >= 1e9 then   -- (not answered anew in the same frame: a few more, with enough for anything)
+    m:SetCash(lo + 1e7)
+    MPZ.nCashLent = lo + 1e7 - c
+    for i = 1, 30 do
+      coroutine.yield()
+      if tUndoPrev[sAsk or "CanCommitPreview"](pt) == true then L("the cash here does not cover a change another player made: made all the same, " .. i .. " frames") return true end
+    end
+    HD.paid()
+    return b
+  end
   local hi = lo + n
   while hi - lo > 1 + hi * 0.001 do local x = (lo + hi) / 2 if enough(x) then hi = x else lo = x end end
   if not enough(hi) then m:SetCash(c) return b end

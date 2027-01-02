@@ -1,5 +1,5 @@
 """One PC only: how the game itself treats a change that the cash does not cover (what coop.lua, HD.purse, relies on).
-  MPZ_ONLY_PC=2 python purseprobe_test.py    (the game on its main menu)"""
+  MPZ_ONLY_PC=2 python purseprobe_test.py [path]    (the game on its main menu; path: only a path and a building)"""
 import os, sys, time
 sys.path.insert(0, os.environ.get('MPZ_TESTS') or os.path.dirname(os.path.abspath(__file__)))
 from tlib import *
@@ -58,12 +58,13 @@ local function run()
 end
 MPZ.tTasks[#MPZ.tTasks + 1] = api.task.Spawn(function() local co = coroutine.create(run) while true do local ok, e = coroutine.resume(co) if not ok then L('ERROR ' .. tostring(e) .. ' END') break end if coroutine.status(co) == 'dead' then break end if api.task.YieldFrame() then break end end end)
 return 'probing'"""
-print(lua(1, PROBE, 4)[0]); t = time.time()
-while time.time() - t < 60:
-    g.pump(2); r = val(1, 'MPZ.sProbe', 3)
-    if r.rstrip(' ;').endswith('END'): break
-print(r.replace(' ;; ', '\n'))
-check('le jeu revoit son refus des que la caisse change, et debite ensuite', r.count('same frame can=true') == 4, r[-200:])
+if 'path' not in sys.argv:
+    print(lua(1, PROBE, 4)[0]); t = time.time()
+    while time.time() - t < 60:
+        g.pump(2); r = val(1, 'MPZ.sProbe', 3)
+        if r.rstrip(' ;').endswith('END'): break
+    print(r.replace(' ;; ', '\n'))
+    check('le jeu revoit son refus des que la caisse change, et debite ensuite', r.count('same frame can=true') == 4, r[-200:])
 # ---- the messages of a guest, the cash of the host nearly empty
 g.sims = []; on = g.on
 def seen(f):
@@ -83,12 +84,13 @@ def tell(s, head, sec=12):
             if re.match(r'(OK|REFUSED|ERROR)\|' + head, a): return a
     return 'no answer'
 def there(ids): return val(1, "(function() local n=0 for _,i in ipairs({%s}) do if %s.placement:GetPartResourceName(i) then n=n+1 end end return n end)()" % (','.join(ids), W0))
-put(100); g.sims.clear()
-r = tell('PARTS|' + '\x1e'.join('\x1d'.join(['PLACE', str(800001 + i), name.swapcase() if i == 0 else name] + ['%.3f' % v for v in (x + 3 + i % 5, y, z + 3 + i // 5, 0, 0, 1, 0, 1, 0, 1)]) for i in range(10)), 'PARTS')
-ids = re.findall(r':(\d+)', r); c = cash(); check('dix plantes d\'un invite, 100 en caisse : faites', r.startswith('OK|') and len(ids) == 10 and there(ids) == '10', r)
-check('... payees : la caisse passe sous zero', c < 100 - 1000, c)
-c0 = cash(); r = tell('PLACE|800020|%s|%.3f|%.3f|%.3f|0|0|1|0|1|0|1' % (name, x + 3, y, z + 6), 'PLACE'); one = r.split('|')[-1]; c1 = cash(); check('un objet de plus avec une caisse negative', r.startswith('OK|') and c1 < c0, (r, c0, c1))
-r = tell('DELETE|' + ','.join('%s~%s' % (i, name) for i in ids + [one]), 'DELETE'); check('retires, toujours sans argent', r.startswith('OK|') and there(ids + [one]) == '0', r)
+if 'path' not in sys.argv:
+    put(100); g.sims.clear()
+    r = tell('PARTS|' + '\x1e'.join('\x1d'.join(['PLACE', str(800001 + i), name.swapcase() if i == 0 else name] + ['%.3f' % v for v in (x + 3 + i % 5, y, z + 3 + i // 5, 0, 0, 1, 0, 1, 0, 1)]) for i in range(10)), 'PARTS')
+    ids = re.findall(r':(\d+)', r); c = cash(); check('dix plantes d\'un invite, 100 en caisse : faites', r.startswith('OK|') and len(ids) == 10 and there(ids) == '10', r)
+    check('... payees : la caisse passe sous zero', c < 100 - 1000, c)
+    c0 = cash(); r = tell('PLACE|800020|%s|%.3f|%.3f|%.3f|0|0|1|0|1|0|1' % (name, x + 3, y, z + 6), 'PLACE'); one = r.split('|')[-1]; c1 = cash(); check('un objet de plus avec une caisse negative', r.startswith('OK|') and c1 < c0, (r, c0, c1))
+    r = tell('DELETE|' + ','.join('%s~%s' % (i, name) for i in ids + [one]), 'DELETE'); check('retires, toujours sans argent', r.startswith('OK|') and there(ids + [one]) == '0', r)
 D = (20 - 476.376251, 2.5, -404 + 27.4977074)
 bp = 'BLUEPRINT|/run/Blueprints/Facilities/NO_Facility_TradeCentre_01.blueprint|%.4f|%.4f|%.4f|0.997664809|0|-0.0683010817|0|1.00000012|0|1|1|%.6f,%.6f,%.6f,0.0683008879,0,0' % (20, 3.477036 + D[1], -404, 386.490601 + D[0], -0.254 + D[1], -14.3740997 + D[2])
 Y = "(function() local W, V = api.world.GetWorldAPIs(), require('Vector3') local _, d = W.voxelterrain:RayCastAll(V:new(%s, 500, %s), V:new(0, -1, 0), 1000) return 500 - tonumber(tostring(d)) end)()"
@@ -101,4 +103,4 @@ for what, s, head in (('un chemin', pm, 'PATH'), ('un batiment', bp, 'BLUEPRINT'
     check('... au meme prix que chez un riche', abs((100 - c) - rich) < max(3000, rich * 0.1), (100 - c, rich))
 g.pump(3); check('la caisse annoncee aux autres n\'a jamais monte', g.sims and max(g.sims) <= 101, (len(g.sims), max(g.sims or [0])))
 check('rien ne reste prete', val(1, 'tostring(MPZ.nCashLent)') == 'nil')
-r = val(1, 'MPZ.Coop.tStats.nLent'); print('   prets :', r); r = val(1, 'MPZ.Link.State()'); check('la session continue, sans rechargement', 'state=idle session=true' in r and val(1, 'MPZ.Link.nSyncs') == SY, (r, SY))
+r = val(1, 'tostring(MPZ.Coop.tStats.nLent)'); print('   prets :', r); r = val(1, 'MPZ.Link.State()'); check('la session continue, sans rechargement', 'state=idle session=true' in r and val(1, 'MPZ.Link.nSyncs') == SY, (r, SY))
